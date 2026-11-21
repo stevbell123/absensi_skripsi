@@ -159,9 +159,9 @@ class BackupService {
   Future<void> bagikanSebagaiJson(String id, {DateTime? tanggal}) async {
     final teks = await ambilIsiBackup(id);
     final waktu = (tanggal ?? DateTime.now()).toIso8601String().substring(0, 19).replaceAll(':', '-');
-    final file = File('${(await getTemporaryDirectory()).path}/Backup_SIAP_$waktu.json');
+    final file = File('${(await getTemporaryDirectory()).path}/Backup_Edunara_$waktu.json');
     await file.writeAsString(teks);
-    await Share.shareXFiles([XFile(file.path)], text: 'Backup Database SIAP $waktu');
+    await Share.shareXFiles([XFile(file.path)], text: 'Backup Database Edunara $waktu');
   }
 
   /// Menghapus satu backup beserta seluruh bagiannya

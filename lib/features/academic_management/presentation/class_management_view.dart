@@ -1,8 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../models/academic_models.dart'; 
+import '../../../core/theme/siap_ui.dart';
+import '../models/academic_models.dart';
 import 'class_detail_view.dart';
+
+/// Teks pendek untuk lencana kelas ("Kelas 4A" -> "4A").
+String lencanaKelas(String nama) {
+  final pendek = nama.replaceFirst(RegExp(r'^\s*kelas\s*', caseSensitive: false), '').trim();
+  final teks = pendek.isEmpty ? nama.trim() : pendek;
+  return teks.length <= 3 ? teks : teks.substring(0, 3);
+}
 
 class ClassManagementView extends ConsumerStatefulWidget {
   const ClassManagementView({super.key});
@@ -12,7 +20,7 @@ class ClassManagementView extends ConsumerStatefulWidget {
 }
 
 class _ClassManagementViewState extends ConsumerState<ClassManagementView> {
-  
+
   // ==========================================================
   // FUNGSI 1: TAMBAH KELAS
   // ==========================================================
@@ -29,30 +37,33 @@ class _ClassManagementViewState extends ConsumerState<ClassManagementView> {
         return StatefulBuilder(
           builder: (context, setState) {
             return AlertDialog(
-              title: const Text('Tambah Ruang Kelas', style: TextStyle(fontWeight: FontWeight.bold)),
+              backgroundColor: Colors.white,
+              surfaceTintColor: Colors.transparent,
+              title: siapJudulDialog('Tambah Ruang Kelas'),
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     TextField(
                       controller: nameController,
-                      decoration: const InputDecoration(labelText: 'Nama Kelas (Contoh: IPA 1)', border: OutlineInputBorder(), isDense: true),
+                      decoration: siapInput(label: 'Nama Kelas (Contoh: IPA 1)', ikon: Icons.meeting_room_outlined),
                     ),
                     const SizedBox(height: 12),
                     TextField(
                       controller: levelController,
-                      decoration: const InputDecoration(labelText: 'Tingkat (Contoh: 10)', border: OutlineInputBorder(), isDense: true),
+                      decoration: siapInput(label: 'Tingkat (Contoh: 10)', ikon: Icons.layers_outlined),
                       keyboardType: TextInputType.number,
                     ),
                     const SizedBox(height: 12),
-                    
+
                     StreamBuilder<QuerySnapshot>(
                       stream: FirebaseFirestore.instance.collection('semesters').snapshots(),
                       builder: (context, snapshot) {
                         if (!snapshot.hasData) return const CircularProgressIndicator();
                         final semesters = snapshot.data!.docs;
                         return DropdownButtonFormField<String>(
-                          decoration: const InputDecoration(labelText: 'Pilih Semester', border: OutlineInputBorder(), isDense: true),
+                          decoration: siapInput(label: 'Pilih Semester', ikon: Icons.calendar_month_outlined),
+                          isExpanded: true,
                           value: selectedSemesterId,
                           items: semesters.map((s) => DropdownMenuItem(value: s.id, child: Text(s['name']))).toList(),
                           onChanged: (val) => setState(() => selectedSemesterId = val),
@@ -67,7 +78,8 @@ class _ClassManagementViewState extends ConsumerState<ClassManagementView> {
                         if (!snapshot.hasData) return const CircularProgressIndicator();
                         final gurus = snapshot.data!.docs;
                         return DropdownButtonFormField<String>(
-                          decoration: const InputDecoration(labelText: 'Pilih Wali Kelas (Opsional)', border: OutlineInputBorder(), isDense: true),
+                          decoration: siapInput(label: 'Pilih Wali Kelas (Opsional)', ikon: Icons.person_outline),
+                          isExpanded: true,
                           value: selectedWaliKelasId,
                           items: gurus.map((g) {
                             final data = g.data() as Map<String, dynamic>;
@@ -86,9 +98,9 @@ class _ClassManagementViewState extends ConsumerState<ClassManagementView> {
                 ),
               ),
               actions: [
-                TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal', style: TextStyle(color: Colors.grey))),
+                siapTombolBatal(context),
                 ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: Colors.indigo, foregroundColor: Colors.white),
+                  style: siapTombol(SiapWarna.indigo, tinggi: 48),
                   onPressed: () {
                     if (nameController.text.isNotEmpty && selectedSemesterId != null) {
                       final docRef = FirebaseFirestore.instance.collection('classes').doc();
@@ -133,28 +145,31 @@ class _ClassManagementViewState extends ConsumerState<ClassManagementView> {
         return StatefulBuilder(
           builder: (context, setState) {
             return AlertDialog(
-              title: const Text('Edit Kelas & Wali Kelas', style: TextStyle(fontWeight: FontWeight.bold)),
+              backgroundColor: Colors.white,
+              surfaceTintColor: Colors.transparent,
+              title: siapJudulDialog('Edit Kelas & Wali Kelas'),
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    TextField(controller: nameController, decoration: const InputDecoration(labelText: 'Nama Kelas', border: OutlineInputBorder(), isDense: true)),
+                    TextField(controller: nameController, decoration: siapInput(label: 'Nama Kelas', ikon: Icons.meeting_room_outlined)),
                     const SizedBox(height: 12),
-                    TextField(controller: levelController, decoration: const InputDecoration(labelText: 'Tingkat', border: OutlineInputBorder(), isDense: true), keyboardType: TextInputType.number),
+                    TextField(controller: levelController, decoration: siapInput(label: 'Tingkat', ikon: Icons.layers_outlined), keyboardType: TextInputType.number),
                     const SizedBox(height: 12),
-                    
+
                     StreamBuilder<QuerySnapshot>(
                       stream: FirebaseFirestore.instance.collection('semesters').snapshots(),
                       builder: (context, snapshot) {
                         if (!snapshot.hasData) return const CircularProgressIndicator();
                         final semesters = snapshot.data!.docs;
-                        
+
                         // Cek apakah semester lama masih ada di database
                         bool semesterExists = semesters.any((s) => s.id == selectedSemesterId);
                         if (!semesterExists) selectedSemesterId = null;
 
                         return DropdownButtonFormField<String>(
-                          decoration: const InputDecoration(labelText: 'Pilih Semester', border: OutlineInputBorder(), isDense: true),
+                          decoration: siapInput(label: 'Pilih Semester', ikon: Icons.calendar_month_outlined),
+                          isExpanded: true,
                           value: selectedSemesterId,
                           items: semesters.map((s) => DropdownMenuItem(value: s.id, child: Text(s['name']))).toList(),
                           onChanged: (val) => setState(() => selectedSemesterId = val),
@@ -177,7 +192,8 @@ class _ClassManagementViewState extends ConsumerState<ClassManagementView> {
                         }
 
                         return DropdownButtonFormField<String>(
-                          decoration: const InputDecoration(labelText: 'Ganti Wali Kelas (Opsional)', border: OutlineInputBorder(), isDense: true),
+                          decoration: siapInput(label: 'Ganti Wali Kelas (Opsional)', ikon: Icons.person_outline),
+                          isExpanded: true,
                           value: selectedWaliKelasId,
                           items: gurus.map((g) {
                             final data = g.data() as Map<String, dynamic>;
@@ -196,9 +212,9 @@ class _ClassManagementViewState extends ConsumerState<ClassManagementView> {
                 ),
               ),
               actions: [
-                TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal', style: TextStyle(color: Colors.grey))),
+                siapTombolBatal(context),
                 ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: Colors.amber, foregroundColor: Colors.black),
+                  style: siapTombol(SiapWarna.indigo, tinggi: 48),
                   onPressed: () async {
                     if (nameController.text.isNotEmpty && selectedSemesterId != null) {
                       await FirebaseFirestore.instance.collection('classes').doc(classId).update({
@@ -214,7 +230,7 @@ class _ClassManagementViewState extends ConsumerState<ClassManagementView> {
                       }
                     }
                   },
-                  child: const Text('Update Data'),
+                  child: const Text('Simpan Perubahan'),
                 )
               ]
             );
@@ -224,124 +240,159 @@ class _ClassManagementViewState extends ConsumerState<ClassManagementView> {
     );
   }
 
+  Future<void> _hapusKelas(BuildContext context, String classId, String className) async {
+    final ok = await siapKonfirmasi(
+      context,
+      ikon: Icons.delete_outline,
+      warna: SiapWarna.merah,
+      judul: 'Hapus Kelas?',
+      isi: 'Yakin ingin menghapus kelas "$className"? Semua data jadwal di dalamnya bisa rusak.',
+      labelOk: 'Hapus Permanen',
+    );
+    if (!ok) return;
+    FirebaseFirestore.instance.collection('classes').doc(classId).delete();
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Kelas berhasil dihapus.'), backgroundColor: Colors.green));
+    }
+  }
+
+  Widget _baris(IconData ikon, String teks, {Color warna = SiapWarna.teksAbu}) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(padding: const EdgeInsets.only(top: 1), child: Icon(ikon, size: 18, color: warna)),
+          const SizedBox(width: 6),
+          Expanded(child: Text(teks, style: TextStyle(fontSize: 15, color: warna == SiapWarna.teksAbu ? SiapWarna.teks : warna))),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: SiapWarna.latar,
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: Colors.indigo,
+        backgroundColor: SiapWarna.indigo,
         foregroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         onPressed: () => _showAddClassDialog(context),
         icon: const Icon(Icons.add),
-        label: const Text('Tambah Kelas'),
+        label: const Text('Tambah Kelas', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
       ),
       body: StreamBuilder<QuerySnapshot>(
         stream: FirebaseFirestore.instance.collection('classes').orderBy('createdAt', descending: true).snapshots(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-          if (!snapshot.hasData || snapshot.data!.docs.isEmpty) return const Center(child: Text('Belum ada data kelas.'));
+          if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+            return const SiapKosong(
+              ikon: Icons.meeting_room_outlined,
+              judul: 'Belum ada data kelas.',
+              keterangan: 'Tekan tombol Tambah Kelas untuk membuat ruang kelas.',
+            );
+          }
 
           final classes = snapshot.data!.docs;
 
           return ListView.builder(
             itemCount: classes.length,
-            padding: const EdgeInsets.all(8),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 96),
             itemBuilder: (context, index) {
               final doc = classes[index];
               final data = doc.data() as Map<String, dynamic>;
-              
+
               final classId = doc.id;
               final className = data['name'] ?? 'Tanpa Nama';
               final level = data['level'] ?? '-';
               final semesterId = (data['semesterId'] ?? '').toString().trim();
               final waliKelasName = data['homeroomTeacherName'] ?? 'Belum Ditugaskan / Kosong'; // Peringatan jika kosong
 
-              return Card(
-                elevation: 2,
-                margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                child: ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: Colors.indigo.shade50,
-                    child: const Icon(Icons.door_front_door, color: Colors.indigo),
-                  ),
-                  title: Text(className, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                  
-                  subtitle: semesterId.isEmpty 
-                      ? Text('Tingkat: $level\nWali Kelas: $waliKelasName', style: const TextStyle(fontSize: 12, color: Colors.black87))
-                      : FutureBuilder<DocumentSnapshot>(
-                          future: FirebaseFirestore.instance.collection('semesters').doc(semesterId).get(),
-                          builder: (context, semSnapshot) {
-                            if (semSnapshot.connectionState == ConnectionState.waiting) {
-                              return Text('Tingkat: $level\nWali Kelas: $waliKelasName\nMemuat semester...', style: const TextStyle(fontSize: 12));
-                            }
-                            if (!semSnapshot.hasData || !semSnapshot.data!.exists) {
-                              return Text('Tingkat: $level\nWali Kelas: $waliKelasName\nSemester Dihapus', style: const TextStyle(fontSize: 12, color: Colors.red));
-                            }
-                            
-                            final semData = semSnapshot.data!.data() as Map<String, dynamic>;
-                            final semName = semData['name'] ?? 'Unknown';
-                            
-                            return Text(
-                              'Tingkat: $level\nWali Kelas: $waliKelasName\nSemester: $semName',
-                              style: const TextStyle(fontSize: 12, color: Colors.black54),
-                            );
-                          },
-                        ),
-                  
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // ==========================================
-                      // TOMBOL EDIT KELAS (PENSIL BIRU)
-                      // ==========================================
-                      IconButton(
-                        icon: const Icon(Icons.edit, color: Colors.blue),
-                        tooltip: 'Edit Kelas & Ganti Wali',
-                        onPressed: () => _showEditClassDialog(context, classId, data),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.delete, color: Colors.red),
-                        tooltip: 'Hapus Kelas',
-                        onPressed: () {
-                          showDialog(
-                            context: context,
-                            builder: (ctx) => AlertDialog(
-                              title: const Text('Hapus Kelas?', style: TextStyle(fontWeight: FontWeight.bold)),
-                              content: Text('Yakin ingin menghapus kelas "$className"? Semua data jadwal di dalamnya bisa rusak.'),
-                              actions: [
-                                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal', style: TextStyle(color: Colors.grey))),
-                                ElevatedButton(
-                                  style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-                                  onPressed: () {
-                                    FirebaseFirestore.instance.collection('classes').doc(classId).delete();
-                                    Navigator.pop(ctx);
-                                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Kelas berhasil dihapus.'), backgroundColor: Colors.green));
-                                  },
-                                  child: const Text('Hapus Permanen', style: TextStyle(color: Colors.white)),
-                                ),
-                              ],
-                            )
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                  
-                  onTap: () {
-                    final classModelDummy = ClassModel(
-                      id: classId,
-                      name: className,
-                      level: level.toString(), 
-                      semesterId: semesterId,
-                    );
+              return SiapKartu(
+                onTap: () {
+                  final classModelDummy = ClassModel(
+                    id: classId,
+                    name: className,
+                    level: level.toString(),
+                    semesterId: semesterId,
+                  );
 
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => ClassDetailView(classData: classModelDummy),
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => ClassDetailView(classData: classModelDummy),
+                    ),
+                  );
+                },
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 60,
+                      height: 60,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(color: SiapWarna.indigoMuda, borderRadius: BorderRadius.circular(16)),
+                      child: Text(lencanaKelas(className),
+                          style: const TextStyle(color: SiapWarna.indigo, fontWeight: FontWeight.w800, fontSize: 20)),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(className, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: SiapWarna.teks)),
+                          _baris(Icons.layers_outlined, 'Tingkat $level'),
+                          _baris(Icons.person_outline, 'Wali Kelas: $waliKelasName'),
+                          const SizedBox(height: 8),
+                          if (semesterId.isEmpty)
+                            const SizedBox.shrink()
+                          else
+                            FutureBuilder<DocumentSnapshot>(
+                              future: FirebaseFirestore.instance.collection('semesters').doc(semesterId).get(),
+                              builder: (context, semSnapshot) {
+                                if (semSnapshot.connectionState == ConnectionState.waiting) {
+                                  return const SiapPil(teks: 'Memuat semester...', warna: SiapWarna.teksAbu, latar: SiapWarna.abuMuda);
+                                }
+                                if (!semSnapshot.hasData || !semSnapshot.data!.exists) {
+                                  return const SiapPil(teks: 'Semester Dihapus', ikon: Icons.error_outline, warna: SiapWarna.merah, latar: SiapWarna.merahMuda);
+                                }
+
+                                final semData = semSnapshot.data!.data() as Map<String, dynamic>;
+                                final semName = semData['name'] ?? 'Unknown';
+
+                                return SiapPil(
+                                  teks: 'Semester $semName',
+                                  ikon: Icons.calendar_today_outlined,
+                                  warna: SiapWarna.indigo,
+                                  latar: SiapWarna.indigoMuda,
+                                );
+                              },
+                            ),
+                        ],
                       ),
-                    );
-                  },
+                    ),
+                    const SizedBox(width: 8),
+                    Column(
+                      children: [
+                        // TOMBOL EDIT KELAS
+                        SiapTombolIkon(
+                          ikon: Icons.edit_outlined,
+                          warna: SiapWarna.indigo,
+                          latar: SiapWarna.indigoMuda,
+                          tooltip: 'Edit Kelas & Ganti Wali',
+                          onPressed: () => _showEditClassDialog(context, classId, data),
+                        ),
+                        const SizedBox(height: 20),
+                        SiapTombolIkon(
+                          ikon: Icons.delete_outline,
+                          latar: SiapWarna.merahMuda,
+                          tooltip: 'Hapus Kelas',
+                          onPressed: () => _hapusKelas(context, classId, className),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               );
             },

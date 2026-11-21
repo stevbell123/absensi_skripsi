@@ -9,7 +9,7 @@
         android:maxSdkVersion="32"/>
 
     <application
-        android:label="skripsi1"
+        android:label="Edunara"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"

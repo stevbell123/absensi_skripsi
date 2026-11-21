@@ -2,24 +2,27 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 
-class InboxAdminView extends StatelessWidget {
+import '../../../core/theme/siap_ui.dart';
+
+class InboxAdminView extends StatefulWidget {
   const InboxAdminView({super.key});
 
+  @override
+  State<InboxAdminView> createState() => _InboxAdminViewState();
+}
+
+class _InboxAdminViewState extends State<InboxAdminView> {
+  /// Filter tampilan: Semua | Menunggu | Selesai (data tidak berubah).
+  String _filter = 'Semua';
+
   Future<void> _selesaikanLaporan(BuildContext context, String docId) async {
-    final konfirmasi = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Tandai Selesai?'),
-        content: const Text('Apakah Anda sudah mereset akun pengguna ini di tab Pengguna?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Ya, Selesai'),
-          ),
-        ],
-      ),
+    final konfirmasi = await siapKonfirmasi(
+      context,
+      ikon: Icons.check,
+      warna: SiapWarna.hijau,
+      judul: 'Tandai Selesai?',
+      isi: 'Apakah Anda sudah mereset akun pengguna ini di tab Pengguna?',
+      labelOk: 'Ya, Selesai',
     );
 
     if (konfirmasi == true) {
@@ -30,101 +33,165 @@ class InboxAdminView extends StatelessWidget {
     }
   }
 
+  Widget _ringkasan(IconData ikon, String label, int jumlah, Color warna, Color latar) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: latar, borderRadius: BorderRadius.circular(18)),
+        child: Row(
+          children: [
+            SiapIkonKotak(ikon: ikon, warna: warna, latar: Colors.white, ukuran: 42, bulat: true),
+            const SizedBox(width: 12),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: TextStyle(color: warna, fontWeight: FontWeight.w700, fontSize: 15)),
+                Text('$jumlah', style: TextStyle(color: warna, fontWeight: FontWeight.w800, fontSize: 22)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _chip(String label) {
+    final aktif = _filter == label;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: ChoiceChip(
+        label: Text(label),
+        selected: aktif,
+        showCheckmark: false,
+        onSelected: (_) => setState(() => _filter = label),
+        selectedColor: SiapWarna.indigo,
+        backgroundColor: Colors.white,
+        side: BorderSide(color: aktif ? SiapWarna.indigo : SiapWarna.garis),
+        shape: const StadiumBorder(),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        labelStyle: TextStyle(
+          fontFamily: 'Nunito',
+          fontWeight: FontWeight.w800,
+          fontSize: 15,
+          color: aktif ? Colors.white : SiapWarna.teks,
+        ),
+      ),
+    );
+  }
+
+  Widget _kartuLaporan(BuildContext context, QueryDocumentSnapshot doc) {
+    final data = doc.data() as Map<String, dynamic>;
+
+    final isMenunggu = data['status'] == 'Menunggu';
+    final tanggalDate = (data['tanggal'] as Timestamp?)?.toDate();
+    final waktuStr = tanggalDate != null ? DateFormat('d MMM y, HH.mm', 'id_ID').format(tanggalDate) : '-';
+    final warnaTeks = isMenunggu ? SiapWarna.teks : SiapWarna.teksAbu;
+
+    return SiapKartu(
+      garisKiri: isMenunggu ? SiapWarna.merah : const Color(0xFF81C784),
+      warna: isMenunggu ? Colors.white : const Color(0xFFFBFBFD),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(data['nama'] ?? '-',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: warnaTeks)),
+              ),
+              SiapPil(
+                teks: (data['status'] ?? '-').toString(),
+                ikon: isMenunggu ? Icons.schedule : Icons.check_circle_outline,
+                warna: isMenunggu ? SiapWarna.merah : SiapWarna.hijau,
+                latar: isMenunggu ? SiapWarna.merahMuda : SiapWarna.hijauMuda,
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text('ID: ${data['nomor_induk'] ?? '-'}',
+              style: TextStyle(color: warnaTeks, fontWeight: FontWeight.w700, fontSize: 15)),
+          const SizedBox(height: 2),
+          Text(waktuStr, style: const TextStyle(color: SiapWarna.teksAbu, fontSize: 14)),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Divider(height: 1, color: SiapWarna.garis),
+          ),
+          const Text('Pesan Keluhan:', style: TextStyle(fontSize: 14, color: SiapWarna.teksAbu)),
+          const SizedBox(height: 6),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: SiapWarna.latar, borderRadius: BorderRadius.circular(12)),
+            child: Text(data['pesan'] ?? '-', style: TextStyle(fontSize: 16, color: warnaTeks)),
+          ),
+          if (isMenunggu) ...[
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: siapTombol(SiapWarna.hijau, tinggi: 50),
+                onPressed: () => _selesaikanLaporan(context, doc.id),
+                icon: const Icon(Icons.check),
+                label: const Text('Tandai Selesai'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.grey.shade100,
-      appBar: AppBar(
-        title: const Text('Kotak Masuk Laporan', style: TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: Colors.indigo,
-        foregroundColor: Colors.white,
-        automaticallyImplyLeading: true, // Diubah menjadi true agar tombol panah kembali (back) muncul
-      ),
+      backgroundColor: SiapWarna.latar,
+      appBar: siapAppBar('Kotak Masuk Laporan'),
       body: StreamBuilder<QuerySnapshot>(
         // Mengambil data dari terbaru ke terlama
         stream: FirebaseFirestore.instance.collection('laporan_bantuan').orderBy('tanggal', descending: true).snapshots(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-          
+
           if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.inbox, size: 80, color: Colors.grey.shade400),
-                  const SizedBox(height: 16),
-                  Text('Belum ada laporan masuk.', style: TextStyle(color: Colors.grey.shade600, fontSize: 16)),
-                ],
-              ),
+            return const SiapKosong(
+              ikon: Icons.inbox_outlined,
+              judul: 'Belum ada laporan masuk.',
+              keterangan: 'Laporan dari guru akan muncul di sini.',
             );
           }
 
           final laporan = snapshot.data!.docs;
+          String statusDari(QueryDocumentSnapshot d) => ((d.data() as Map<String, dynamic>)['status'] ?? '').toString();
+          final menunggu = laporan.where((d) => statusDari(d) == 'Menunggu').length;
+          final selesai = laporan.where((d) => statusDari(d) == 'Selesai').length;
+          final tampil = _filter == 'Semua' ? laporan : laporan.where((d) => statusDari(d) == _filter).toList();
 
-          return ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: laporan.length,
-            itemBuilder: (context, index) {
-              final doc = laporan[index];
-              final data = doc.data() as Map<String, dynamic>;
-              
-              final isMenunggu = data['status'] == 'Menunggu';
-              final tanggalDate = (data['tanggal'] as Timestamp?)?.toDate();
-              final waktuStr = tanggalDate != null ? DateFormat('dd MMM yyyy, HH:mm').format(tanggalDate) : '-';
-
-              return Card(
-                elevation: 2,
-                margin: const EdgeInsets.only(bottom: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(color: isMenunggu ? Colors.red.shade200 : Colors.green.shade200, width: 2),
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+            children: [
+              Row(
+                children: [
+                  _ringkasan(Icons.schedule, 'Menunggu', menunggu, SiapWarna.merah, SiapWarna.merahMuda),
+                  const SizedBox(width: 12),
+                  _ringkasan(Icons.check_circle_outline, 'Selesai', selesai, SiapWarna.hijau, SiapWarna.hijauMuda),
+                ],
+              ),
+              const SizedBox(height: 14),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [_chip('Semua'), _chip('Menunggu'), _chip('Selesai')]),
+              ),
+              const SizedBox(height: 14),
+              if (tampil.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 24),
+                  child: Text('Tidak ada laporan dengan status ini.',
+                      textAlign: TextAlign.center, style: TextStyle(color: SiapWarna.teksAbu, fontSize: 15)),
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(child: Text(data['nama'] ?? '-', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: isMenunggu ? Colors.red.shade100 : Colors.green.shade100,
-                              borderRadius: BorderRadius.circular(8)
-                            ),
-                            child: Text(
-                              data['status'] ?? '-', 
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: isMenunggu ? Colors.red.shade900 : Colors.green.shade900)
-                            ),
-                          )
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text('ID: ${data['nomor_induk'] ?? '-'}', style: TextStyle(color: Colors.grey.shade700, fontWeight: FontWeight.bold)),
-                      Text(waktuStr, style: const TextStyle(color: Colors.grey, fontSize: 12)),
-                      const Divider(height: 24),
-                      const Text('Pesan Keluhan:', style: TextStyle(fontSize: 12, color: Colors.grey)),
-                      Text(data['pesan'] ?? '-', style: const TextStyle(fontSize: 14)),
-                      
-                      if (isMenunggu) ...[
-                        const SizedBox(height: 16),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white),
-                            onPressed: () => _selesaikanLaporan(context, doc.id),
-                            icon: const Icon(Icons.check_circle),
-                            label: const Text('Tandai Selesai'),
-                          ),
-                        )
-                      ]
-                    ],
-                  ),
-                ),
-              );
-            },
+              ...tampil.map((d) => _kartuLaporan(context, d)),
+            ],
           );
         },
       ),

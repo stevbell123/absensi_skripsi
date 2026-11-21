@@ -32,11 +32,13 @@ class SiapApp extends ConsumerWidget {
     final router = ref.watch(appRouterProvider);
 
     return MaterialApp.router(
-      title: 'SIAP - Sistem Informasi Akademik Pintar',
+      title: 'Edunara - Presensi Wajah & Akademik Sekolah',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
-      themeMode: ThemeMode.system,
+      // Desain SIAP (Figma "Skripsi UI") hanya punya versi terang; mode gelap HP
+      // membuat teks putih di atas latar lavender sulit dibaca.
+      themeMode: ThemeMode.light,
       routerConfig: router,
     );
   }

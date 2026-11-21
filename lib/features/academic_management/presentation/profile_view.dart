@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/presentation/providers/auth_providers.dart';
 import '../../auth/presentation/pages/login_page.dart';
+import '../../../core/theme/siap_ui.dart';
 
 class ProfileView extends ConsumerStatefulWidget {
   const ProfileView({super.key});
@@ -30,48 +31,34 @@ class _ProfileViewState extends ConsumerState<ProfileView> {
       builder: (context) => StatefulBuilder(
         builder: (context, setState) {
           return AlertDialog(
-            title: const Text(
-              'Ganti Password', 
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
+            backgroundColor: Colors.white,
+            surfaceTintColor: Colors.transparent,
+            title: siapJudulDialog('Ganti Password', ikon: Icons.lock_outline),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Text(
                   'Konfirmasi password lama Anda untuk keamanan.', 
-                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                  style: TextStyle(fontSize: 14, color: SiapWarna.teksAbu),
                 ),
                 const SizedBox(height: 16),
                 TextField(
                   controller: oldPasswordController,
                   obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Password Lama',
-                    border: OutlineInputBorder(),
-                  ),
+                  decoration: siapInput(label: 'Password Lama', ikon: Icons.lock_outline),
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: newPasswordController,
                   obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Password Baru',
-                    border: OutlineInputBorder(),
-                    helperText: 'Minimal 6 karakter',
-                  ),
+                  decoration: siapInput(label: 'Password Baru', ikon: Icons.lock_reset, bantuan: 'Minimal 6 karakter'),
                 ),
               ],
             ),
             actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context), 
-                child: const Text('Batal', style: TextStyle(color: Colors.grey)),
-              ),
+              siapTombolBatal(context),
               ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.amber, 
-                  foregroundColor: Colors.black,
-                ),
+                style: siapTombol(SiapWarna.indigo, tinggi: 48),
                 onPressed: isLoading ? null : () async {
                   if (oldPasswordController.text.isEmpty) return;
                   if (newPasswordController.text.length < 6) return;
@@ -114,7 +101,7 @@ class _ProfileViewState extends ConsumerState<ProfileView> {
                 child: isLoading 
                     ? const SizedBox(
                         width: 16, height: 16, 
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black),
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                       ) 
                     : const Text('Simpan Password'),
               ),
@@ -138,42 +125,29 @@ class _ProfileViewState extends ConsumerState<ProfileView> {
       builder: (context) => StatefulBuilder(
         builder: (context, setState) {
           return AlertDialog(
-            title: const Row(
-              children: [
-                Icon(Icons.support_agent, color: Colors.indigo),
-                SizedBox(width: 8),
-                Text('Pusat Bantuan', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-              ],
-            ),
+            backgroundColor: Colors.white,
+            surfaceTintColor: Colors.transparent,
+            title: siapJudulDialog('Pusat Bantuan', ikon: Icons.support_agent),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
                   'Sesuai aturan keamanan, Guru tidak diizinkan mengubah password secara mandiri.', 
-                  style: TextStyle(fontSize: 13, color: Colors.red, fontWeight: FontWeight.bold),
+                  style: TextStyle(fontSize: 14, color: SiapWarna.merah, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 16),
                 TextField(
                   controller: messageController,
                   maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Pesan untuk Admin',
-                    border: OutlineInputBorder(),
-                  ),
+                  decoration: siapInput(label: 'Pesan untuk Admin'),
                 ),
               ],
             ),
             actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context), 
-                child: const Text('Batal', style: TextStyle(color: Colors.grey)),
-              ),
+              siapTombolBatal(context),
               ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.indigo, 
-                  foregroundColor: Colors.white,
-                ),
+                style: siapTombol(SiapWarna.indigo, tinggi: 48),
                 onPressed: isLoading ? null : () async {
                   setState(() => isLoading = true);
                   try {
@@ -217,6 +191,60 @@ class _ProfileViewState extends ConsumerState<ProfileView> {
     );
   }
 
+  Future<void> _keluar(BuildContext context) async {
+    final ok = await siapKonfirmasi(
+      context,
+      ikon: Icons.logout,
+      warna: SiapWarna.merah,
+      judul: 'Keluar Aplikasi?',
+      isi: 'Anda perlu masuk lagi untuk memakai aplikasi.',
+      labelOk: 'Keluar',
+    );
+    if (!ok || !context.mounted) return;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (c) => const Center(child: CircularProgressIndicator()),
+    );
+    try {
+      await FirebaseFirestore.instance.terminate();
+      await FirebaseFirestore.instance.clearPersistence();
+      await ref.read(authRepositoryProvider).logout();
+
+      if (context.mounted) {
+        Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (context) => const LoginPage()),
+          (route) => false,
+        );
+      }
+    } catch (e) {
+      if (context.mounted) Navigator.pop(context);
+    }
+  }
+
+  Widget _barisInfo(IconData ikon, String label, String nilai) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        children: [
+          SiapIkonKotak(ikon: ikon, ukuran: 44),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: const TextStyle(fontSize: 13, color: SiapWarna.teksAbu)),
+                const SizedBox(height: 2),
+                Text(nilai, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: SiapWarna.teks)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (currentUser == null) {
@@ -224,11 +252,7 @@ class _ProfileViewState extends ConsumerState<ProfileView> {
     }
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Profil Saya', style: TextStyle(fontWeight: FontWeight.bold)),
-        centerTitle: true,
-        automaticallyImplyLeading: false,
-      ),
+      backgroundColor: SiapWarna.latar,
       body: StreamBuilder<DocumentSnapshot>(
         stream: FirebaseFirestore.instance.collection('users').doc(currentUser!.uid).snapshots(),
         builder: (context, snapshot) {
@@ -243,96 +267,72 @@ class _ProfileViewState extends ConsumerState<ProfileView> {
           final String nama = userData['name'] ?? 'Tanpa Nama';
           final String email = userData['email'] ?? 'Tidak ada email';
           final String role = userData['role'] ?? 'guru';
-          final String nip = userData['nip'] ?? ''; 
+          final String nip = userData['nip'] ?? '';
+          final String peran = role.isEmpty ? '-' : role[0].toUpperCase() + role.substring(1).toLowerCase();
 
           return ListView(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
             children: [
               Center(
-                child: CircleAvatar(
-                  radius: 50,
-                  backgroundColor: Colors.indigo.shade100,
+                child: Container(
+                  width: 104,
+                  height: 104,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(color: SiapWarna.indigo, shape: BoxShape.circle, boxShadow: siapBayangan),
                   child: Text(
-                    nama[0].toUpperCase(),
-                    style: const TextStyle(fontSize: 40, fontWeight: FontWeight.bold, color: Colors.indigo),
+                    siapInisial(nama),
+                    style: const TextStyle(fontSize: 44, fontWeight: FontWeight.w800, color: Colors.white),
                   ),
                 ),
               ),
-              const SizedBox(height: 24),
-              Card(
-                elevation: 0,
-                color: Colors.grey.shade100,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    children: [
-                      ListTile(
-                        leading: const Icon(Icons.person),
-                        title: const Text('Nama', style: TextStyle(fontSize: 12, color: Colors.grey)),
-                        subtitle: Text(nama, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                      ),
-                      const Divider(height: 1),
-                      ListTile(
-                        leading: const Icon(Icons.email),
-                        title: const Text('Email', style: TextStyle(fontSize: 12, color: Colors.grey)),
-                        subtitle: Text(email, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                      ),
-                      const Divider(height: 1),
-                      ListTile(
-                        leading: const Icon(Icons.badge),
-                        title: const Text('Role', style: TextStyle(fontSize: 12, color: Colors.grey)),
-                        subtitle: Text(role.toUpperCase(), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                      ),
-                    ],
-                  ),
-                ),
+              const SizedBox(height: 14),
+              Text(nama,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: SiapWarna.teks)),
+              const SizedBox(height: 8),
+              Center(
+                child: SiapPil(teks: role.toUpperCase(), warna: Colors.white, latar: SiapWarna.indigo, ukuranHuruf: 13),
               ),
-              const SizedBox(height: 24),
-              Card(
-                elevation: 0,
-                color: Colors.grey.shade100,
+              const SizedBox(height: 22),
+              SiapKartu(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                 child: Column(
                   children: [
-                    ListTile(
-                      leading: const Icon(Icons.lock_outline),
-                      title: const Text('Ganti Password', style: TextStyle(fontWeight: FontWeight.bold)),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () {
-                        if (role == 'admin' || role == 'developer') {
-                          _changePasswordDialog(context);
-                        } else {
-                          _showGuruInboxDialog(context, nama, nip);
-                        }
-                      },
-                    ),
-                    const Divider(height: 1),
-                    ListTile(
-                      leading: const Icon(Icons.logout, color: Colors.red),
-                      title: const Text('Keluar Aplikasi', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-                      onTap: () async {
-                        showDialog(
-                          context: context,
-                          barrierDismissible: false,
-                          builder: (c) => const Center(child: CircularProgressIndicator()),
-                        );
-                        try {
-                          await FirebaseFirestore.instance.terminate();
-                          await FirebaseFirestore.instance.clearPersistence();
-                          await ref.read(authRepositoryProvider).logout();
-                          
-                          if (context.mounted) {
-                            Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-                              MaterialPageRoute(builder: (context) => const LoginPage()), 
-                              (route) => false,
-                            );
-                          }
-                        } catch (e) {
-                          if (context.mounted) Navigator.pop(context); 
-                        }
-                      },
-                    ),
+                    _barisInfo(Icons.person_outline, 'Nama', nama),
+                    const Divider(height: 1, color: SiapWarna.garis),
+                    _barisInfo(Icons.mail_outline, 'Email', email),
+                    const Divider(height: 1, color: SiapWarna.garis),
+                    _barisInfo(Icons.shield_outlined, 'Peran', peran),
                   ],
                 ),
+              ),
+              SiapKartu(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                onTap: () {
+                  if (role == 'admin' || role == 'developer') {
+                    _changePasswordDialog(context);
+                  } else {
+                    _showGuruInboxDialog(context, nama, nip);
+                  }
+                },
+                child: const Row(
+                  children: [
+                    SiapIkonKotak(ikon: Icons.lock_outline, ukuran: 44),
+                    SizedBox(width: 14),
+                    Expanded(
+                      child: Text('Ganti Password',
+                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: SiapWarna.teks)),
+                    ),
+                    Icon(Icons.chevron_right, color: SiapWarna.teksAbu),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+              OutlinedButton.icon(
+                style: siapTombolGaris(SiapWarna.merah, tinggi: 54),
+                onPressed: () => _keluar(context),
+                icon: const Icon(Icons.logout),
+                label: const Text('Keluar Aplikasi'),
               ),
             ],
           );

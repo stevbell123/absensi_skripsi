@@ -96,6 +96,30 @@ dataset_uji/            (dataset_kalibrasi/ sama, jumlah foto berbeda)
   masih menyimpan path lama). Butuh SDK platform 31, 35, 36 (pasang via PowerShell Administrator).
 - `flutter test` — 21 uji (pembaca dataset, parser CSV siswa, contoh templat, pembacaan NIS).
 
+## Status per 13 November 2026
+- **Tampilan baru (hanya UI)** mengikuti desain Figma "Skripsi UI" (`Skripsi UI.pdf`, 27 layar): Login,
+  Dashboard Admin (Beranda, Akademik, Modul, Profil, menu samping), Manajemen Pengguna, Inbox, Detail Semester,
+  Siswa, Rekap, Data Kelas, Modul Kelas. Komponen bersama di `lib/core/theme/siap_ui.dart`; huruf Nunito
+  (`assets/fonts/`), ilustrasi Login `assets/images/login_ilustrasi.png` (dipotong dari PDF, bendera merah-putih).
+  `themeMode` dikunci terang. Cadangan berkas lama ada di scratchpad sesi (tidak di repo).
+- Tidak diubah: pipeline AI, `AttendanceScreen`, `RegisterStudentScreen`, log penelitian, rules, logika simpan/hapus.
+- Bacaan data baru (hanya baca): kartu ringkasan Beranda (semester Aktif + jumlah kelasnya) dan status
+  "Wajah terdaftar" di Data Kelas (query `face_embeddings` by `nim`; **jangan** pakai `syncByClass` untuk ini
+  karena fungsi itu mengosongkan cache Hive).
+- Sudah dicek di emulator Android 14 (akun admin) + pratinjau Login lewat tes sementara; belum di S10.
+- Naskah: gambar Bab III yang memakai tangkapan layar Login/Dashboard perlu diganti.
+- **14 Nov:** sisi guru ikut desain `Skripsi UI – Modul & Registrasi Wajah.pdf`: Portal Guru (tanpa app bar,
+  bottom nav), Beranda Guru (sapaan nama, grafik mapel + grafik sebaran status kelas wali), Input Absensi
+  (hanya `build()`; muat/simpan/catat sesi identik, dicek dengan diff), Wali Kelas (cari + tombol Rekap).
+  **RegisterStudentScreen dan AttendanceScreen sengaja belum diubah** (alat penelitian; tunggu data selesai).
+- **Jebakan build:** ikon jadi kotak + huruf bukan Nunito = cache build rusak (folder `fonts` di
+  `build/.../flutter_assets` kosong, APK tanpa FontManifest), muncul setelah build bergantian dari `D:\…` dan `S:`.
+  Obat: `flutter clean` → `flutter pub get` → build ulang. Cek: `unzip -l app-debug.apk | grep FontManifest`.
+- Emulator penuh (±470 MB sisa): `adb install` gagal `INSUFFICIENT_STORAGE`; jangan uninstall SIAP (log hilang).
+- **Nama app = Edunara** (14 Nov; keterangan "Presensi Wajah & Akademik Sekolah"): label Android, `AppConstants.appName/appFullName`,
+  judul MaterialApp, menu Tentang admin, nama berkas backup. **Tidak diubah:** `com.example.skripsi1` (Firebase, folder log,
+  pembaruan APK) dan penanda `SIAP-backup` (agar backup lama tetap bisa dipulihkan). Naskah masih menyebut SIAP.
+
 ## Status per 5 November 2026
 - **C4-NIS selesai di kode:** hasil pengenalan dicocokkan ke daftar hadir lewat NIS
   (`cocok_via = nis`); nama hanya cadangan (persis + unik, baris tanpa NIS). NIS dibaca satu aturan

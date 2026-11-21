@@ -1,27 +1,36 @@
 import 'package:flutter/material.dart';
 
-/// Tema Material 3. Warna seed di bawah ini netral (biru akademik) —
-/// ganti sesuai identitas visual sekolah mitra (lihat spek bagian 9).
+import 'siap_ui.dart';
+
+/// Tema Material 3 aplikasi SIAP, mengikuti desain Figma "Skripsi UI" (13 Nov 2026):
+/// huruf Nunito, warna utama indigo #3F51B5, sudut membulat.
+/// Warna per halaman (latar lavender, kartu putih, status) ada di [SiapWarna].
 class AppTheme {
   AppTheme._();
 
-  static const _seedColor = Color(0xFF2E5AAC);
+  static const _seedColor = SiapWarna.indigo;
+  static const _huruf = 'Nunito';
 
   static ThemeData get lightTheme {
     final colorScheme = ColorScheme.fromSeed(
       seedColor: _seedColor,
+      primary: SiapWarna.indigo,
       brightness: Brightness.light,
     );
     return ThemeData(
       useMaterial3: true,
+      fontFamily: _huruf,
       colorScheme: colorScheme,
       appBarTheme: AppBarTheme(
         backgroundColor: colorScheme.surface,
         foregroundColor: colorScheme.onSurface,
         elevation: 0,
       ),
-      inputDecorationTheme: const InputDecorationTheme(
-        border: OutlineInputBorder(),
+      inputDecorationTheme: InputDecorationTheme(
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      dialogTheme: DialogThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -38,14 +47,15 @@ class AppTheme {
     );
     return ThemeData(
       useMaterial3: true,
+      fontFamily: _huruf,
       colorScheme: colorScheme,
       appBarTheme: AppBarTheme(
         backgroundColor: colorScheme.surface,
         foregroundColor: colorScheme.onSurface,
         elevation: 0,
       ),
-      inputDecorationTheme: const InputDecorationTheme(
-        border: OutlineInputBorder(),
+      inputDecorationTheme: InputDecorationTheme(
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
       ),
     );
   }

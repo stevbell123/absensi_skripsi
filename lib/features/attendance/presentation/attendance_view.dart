@@ -11,6 +11,7 @@ import '../../research/research_config.dart';
 import '../../research/research_logger.dart';
 import '../../auth/data/models/user_model.dart';
 import '../../../core/utils/nis_siswa.dart';
+import '../../../core/theme/siap_ui.dart';
 
 class AttendanceView extends ConsumerStatefulWidget {
   const AttendanceView({super.key});
@@ -247,270 +248,372 @@ class _AttendanceViewState extends ConsumerState<AttendanceView> {
     }
   }
 
+  // ==========================================================
+  // TAMPILAN (desain Figma "Skripsi UI – Modul & Registrasi Wajah", hal. 14–15)
+  // Hanya tampilan; logika muat/simpan/catat sesi di atas tidak berubah.
+  // ==========================================================
+  static (Color, Color) _warnaStatus(AttendanceStatus s) {
+    switch (s) {
+      case AttendanceStatus.hadir: return (SiapWarna.hijau, SiapWarna.hijauMuda);
+      case AttendanceStatus.izin: return (SiapWarna.biru, SiapWarna.biruMuda);
+      case AttendanceStatus.sakit: return (SiapWarna.kuning, SiapWarna.kuningMuda);
+      case AttendanceStatus.alpa: return (SiapWarna.merah, SiapWarna.merahMuda);
+    }
+  }
+
+  void _cetakPdf() {
+    final model = AttendanceModel(
+      id: '',
+      scheduleId: _selectedScheduleId!,
+      classId: _selectedScheduleData!['classId'],
+      className: _selectedScheduleData!['className'],
+      subjectName: _selectedScheduleData!['subjectName'],
+      date: _formattedDate,
+      records: _records
+    );
+    PdfExportService.generateAndPrintAttendance(model);
+  }
+
+  Future<void> _bukaPindaiWajah() async {
+    final mulaiScan = DateTime.now();
+    final updatedRecords = await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => AttendanceScreen(
+          records: _records,
+          classId: _selectedScheduleData!['classId'], // Diperlukan untuk sinkronisasi embedding wajah kelas ini
+          sesiId: _sesiId,
+        ),
+      ),
+    );
+
+    if (updatedRecords != null) {
+      setState(() {
+        _records = updatedRecords;
+      });
+    }
+
+    // Simpan status hasil scan (sebelum dikoreksi guru) untuk RM 3
+    _durasiScan += DateTime.now().difference(mulaiScan);
+    _statusSetelahScan = {for (final r in _records) r.studentId: r.status};
+  }
+
+  Widget _judul() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+      child: Row(
+        children: [
+          const Expanded(
+            child: Text(
+              'Input Absensi',
+              style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: SiapWarna.teks),
+            ),
+          ),
+          if (_records.isNotEmpty && _selectedScheduleData != null) ...[
+            SiapTombolIkon(
+              ikon: Icons.print_outlined,
+              warna: SiapWarna.indigo,
+              latar: SiapWarna.indigoMuda,
+              tooltip: 'Cetak PDF',
+              ukuran: 42,
+              onPressed: _cetakPdf,
+            ),
+            const SizedBox(width: 8),
+          ],
+          // Penanda saja: Mode Penelitian hanya diatur dari Developer Control Panel
+          if (ResearchConfig.aktif)
+            Tooltip(
+              message: 'Mode Penelitian aktif (sesi dicatat)',
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: SiapWarna.oranyeMuda,
+                  border: Border.all(color: SiapWarna.oranye, width: 1.4),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.science_outlined, color: SiapWarna.oranye, size: 16),
+                    SizedBox(width: 4),
+                    Text('Penelitian',
+                        style: TextStyle(color: SiapWarna.oranye, fontSize: 13, fontWeight: FontWeight.w800)),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _kartuPengaturan() {
+    return SiapKartu(
+      margin: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Mode Guru Pengganti',
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: SiapWarna.teks)),
+                    SizedBox(height: 2),
+                    Text('Aktifkan jika mewakili absen guru lain',
+                        style: TextStyle(fontSize: 14, color: SiapWarna.teksAbu)),
+                  ],
+                ),
+              ),
+              Switch(
+                value: _isSubstituteMode,
+                activeThumbColor: Colors.white,
+                activeTrackColor: SiapWarna.oranye,
+                onChanged: (bool value) {
+                  setState(() {
+                    _isSubstituteMode = value;
+                    _selectedScheduleId = null;
+                    _selectedScheduleData = null;
+                    _records.clear();
+                  });
+                },
+              ),
+            ],
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Divider(height: 1, color: SiapWarna.garis),
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 5,
+                child: StreamBuilder<QuerySnapshot>(
+                  stream: _isSubstituteMode
+                    ? FirebaseFirestore.instance.collection('schedules').snapshots()
+                    : FirebaseFirestore.instance.collection('schedules').where('teacherId', isEqualTo: currentUserId).snapshots(),
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState == ConnectionState.waiting) {
+                      return const SizedBox(height: 56, child: Center(child: CircularProgressIndicator()));
+                    }
+                    final schedules = snapshot.data?.docs ?? [];
+                    if (schedules.isEmpty) {
+                      return DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        decoration: siapInput(hint: 'Pilih Jadwal'),
+                        items: const [],
+                        onChanged: null,
+                        hint: const Text('Belum ada jadwal', style: TextStyle(color: SiapWarna.merah)),
+                      );
+                    }
+
+                    return DropdownButtonFormField<String>(
+                      decoration: siapInput(hint: 'Pilih Jadwal'),
+                      value: _selectedScheduleId,
+                      isExpanded: true,
+                      hint: const Text('Pilih Jadwal'),
+                      items: schedules.map((doc) {
+                        final data = doc.data() as Map<String, dynamic>;
+                        return DropdownMenuItem<String>(
+                          value: doc.id,
+                          child: Text('${data['className']} – ${siapNamaMapel((data['subjectName'] ?? '').toString())}',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontWeight: FontWeight.w700)),
+                        );
+                      }).toList(),
+                      onChanged: (val) {
+                        setState(() {
+                          _selectedScheduleId = val;
+                          _selectedScheduleData = schedules.firstWhere((d) => d.id == val).data() as Map<String, dynamic>;
+                          _selectedDate = DateTime.now();
+                        });
+                        _fetchAttendanceData();
+                      },
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 4,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => _selectDate(context),
+                  child: Container(
+                    height: 58,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: SiapWarna.garis, width: 1.2),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.calendar_today_outlined, color: SiapWarna.indigo, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Tanggal', style: TextStyle(fontSize: 12, color: SiapWarna.teksAbu)),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(DateFormat('dd MMM yyyy', 'id_ID').format(_selectedDate),
+                                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: SiapWarna.teks)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              icon: const Icon(Icons.photo_camera_outlined),
+              label: const Text('Absen Otomatis via AI'),
+              style: siapTombol(SiapWarna.indigo, tinggi: 52).copyWith(
+                backgroundColor: WidgetStateProperty.resolveWith(
+                    (s) => s.contains(WidgetState.disabled) ? SiapWarna.abuMuda : SiapWarna.indigo),
+                foregroundColor: WidgetStateProperty.resolveWith(
+                    (s) => s.contains(WidgetState.disabled) ? SiapWarna.teksAbu : Colors.white),
+              ),
+              onPressed: _selectedScheduleId == null || _records.isEmpty ? null : _bukaPindaiWajah,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Ringkasan jumlah per status dari daftar yang sedang diisi (hanya tampilan).
+  Widget _ringkasanStatus() {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+      child: Row(
+        children: AttendanceStatus.values.map((s) {
+          final (warna, latar) = _warnaStatus(s);
+          final n = _records.where((r) => r.status == s).length;
+          return Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: SiapPil(teks: '${s.label} $n', warna: warna, latar: latar, ukuranHuruf: 15),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _pilihanStatus(AttendanceRecord record) {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(color: SiapWarna.abuMuda, borderRadius: BorderRadius.circular(14)),
+      child: Row(
+        children: AttendanceStatus.values.map((s) {
+          final dipilih = record.status == s;
+          final (warna, _) = _warnaStatus(s);
+          return Expanded(
+            child: Material(
+              color: dipilih ? warna : Colors.transparent,
+              borderRadius: BorderRadius.circular(11),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(11),
+                onTap: () => setState(() => record.status = s),
+                child: SizedBox(
+                  height: 44,
+                  child: Center(
+                    child: Text(
+                      s.label,
+                      style: TextStyle(
+                        fontWeight: dipilih ? FontWeight.w800 : FontWeight.w600,
+                        fontSize: 15,
+                        color: dipilih ? Colors.white : SiapWarna.teks,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _daftarSiswa() {
+    if (_isLoadingData) return const Center(child: CircularProgressIndicator());
+    if (_selectedScheduleId == null) {
+      return const SiapKosong(
+        ikon: Icons.checklist_rtl,
+        judul: 'Pilih jadwal terlebih dahulu',
+        keterangan: 'Daftar siswa akan muncul setelah jadwal dipilih.',
+      );
+    }
+    if (_records.isEmpty) {
+      return const SiapKosong(ikon: Icons.groups_outlined, judul: 'Belum ada siswa di kelas ini.');
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+      itemCount: _records.length,
+      itemBuilder: (ctx, i) {
+        final record = _records[i];
+        return SiapKartu(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  SiapAvatar(nama: record.studentName, warna: SiapWarna.biru, latar: SiapWarna.biruMuda, ukuran: 40),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(siapNamaRapi(record.studentName),
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: SiapWarna.teks)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              _pilihanStatus(record),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (currentUserId == null) return const Scaffold(body: Center(child: Text('Belum login.')));
 
     return Scaffold(
-      backgroundColor: Colors.grey.shade50,
+      backgroundColor: SiapWarna.latar,
       // APPBAR DIHAPUS AGAR TIDAK DOUBLE!
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // HEADER KUSTOM SEBAGAI PENGGANTI APPBAR
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Input Absensi',
-                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.black87),
-                  ),
-                ),
-                // Penanda saja: Mode Penelitian hanya diatur dari Developer Control Panel
-                if (ResearchConfig.aktif)
-                  Tooltip(
-                    message: 'Mode Penelitian aktif (sesi dicatat)',
-                    child: Container(
-                      margin: const EdgeInsets.only(right: 8),
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.orange.shade50,
-                        border: Border.all(color: Colors.orange),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.science, color: Colors.orange, size: 16),
-                          SizedBox(width: 4),
-                          Text('Penelitian',
-                              style: TextStyle(color: Colors.orange, fontSize: 12, fontWeight: FontWeight.bold)),
-                        ],
-                      ),
-                    ),
-                  ),
-                if (_records.isNotEmpty && _selectedScheduleData != null)
-                  Container(
-                    decoration: BoxDecoration(
-                      color: Colors.indigo.shade50,
-                      shape: BoxShape.circle,
-                    ),
-                    child: IconButton(
-                      icon: const Icon(Icons.print, color: Colors.indigo),
-                      tooltip: 'Cetak PDF',
-                      onPressed: () {
-                        final model = AttendanceModel(
-                          id: '', 
-                          scheduleId: _selectedScheduleId!,
-                          classId: _selectedScheduleData!['classId'],
-                          className: _selectedScheduleData!['className'],
-                          subjectName: _selectedScheduleData!['subjectName'], 
-                          date: _formattedDate, 
-                          records: _records
-                        );
-                        PdfExportService.generateAndPrintAttendance(model);
-                      },
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          
-          Card(
-            margin: const EdgeInsets.all(16),
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: Colors.grey.shade200)
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                children: [
-                  SwitchListTile(
-                    title: const Text('Mode Guru Pengganti', style: TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: const Text('Aktifkan jika mewakili absen guru lain'),
-                    value: _isSubstituteMode,
-                    activeColor: Colors.orange,
-                    contentPadding: EdgeInsets.zero,
-                    onChanged: (bool value) {
-                      setState(() {
-                        _isSubstituteMode = value;
-                        _selectedScheduleId = null;
-                        _selectedScheduleData = null;
-                        _records.clear();
-                      });
-                    },
-                  ),
-                  const Divider(),
-                  const SizedBox(height: 8),
-
-                  Row(
-                    children: [
-                      Expanded(
-                        flex: 5, 
-                        child: StreamBuilder<QuerySnapshot>(
-                          stream: _isSubstituteMode 
-                            ? FirebaseFirestore.instance.collection('schedules').snapshots()
-                            : FirebaseFirestore.instance.collection('schedules').where('teacherId', isEqualTo: currentUserId).snapshots(),
-                          builder: (context, snapshot) {
-                            if (snapshot.connectionState == ConnectionState.waiting) return const CircularProgressIndicator();
-                            final schedules = snapshot.data?.docs ?? [];
-                            if (schedules.isEmpty) {
-                              return DropdownButtonFormField<String>(
-                                isExpanded: true, 
-                                decoration: const InputDecoration(labelText: 'Pilih Jadwal', border: OutlineInputBorder()),
-                                items: const [],
-                                onChanged: null,
-                                hint: const Text('Belum ada jadwal', style: TextStyle(color: Colors.red)),
-                              );
-                            }
-
-                            return DropdownButtonFormField<String>(
-                              decoration: const InputDecoration(labelText: 'Pilih Jadwal', border: OutlineInputBorder()),
-                              value: _selectedScheduleId,
-                              isExpanded: true,
-                              items: schedules.map((doc) {
-                                final data = doc.data() as Map<String, dynamic>;
-                                return DropdownMenuItem<String>(
-                                  value: doc.id,
-                                  child: Text('${data['className']} - ${data['subjectName']}'),
-                                );
-                              }).toList(),
-                              onChanged: (val) {
-                                setState(() {
-                                  _selectedScheduleId = val;
-                                  _selectedScheduleData = schedules.firstWhere((d) => d.id == val).data() as Map<String, dynamic>;
-                                  _selectedDate = DateTime.now(); 
-                                });
-                                _fetchAttendanceData();
-                              },
-                            );
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        flex: 4, 
-                        child: InkWell(
-                          onTap: () => _selectDate(context),
-                          child: InputDecorator(
-                            decoration: const InputDecoration(labelText: 'Tanggal', border: OutlineInputBorder()),
-                            child: Text(DateFormat('dd MMM yyyy').format(_selectedDate), style: const TextStyle(fontSize: 14)),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      icon: const Icon(Icons.camera_alt),
-                      label: const Text('Absen Otomatis via AI'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.indigo,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))
-                      ),
-                      onPressed: _selectedScheduleId == null || _records.isEmpty ? null : () async {
-                        final mulaiScan = DateTime.now();
-                        final updatedRecords = await Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => AttendanceScreen(
-                              records: _records,
-                              classId: _selectedScheduleData!['classId'], // Diperlukan untuk sinkronisasi embedding wajah kelas ini
-                              sesiId: _sesiId,
-                            ),
-                          ),
-                        );
-
-                        if (updatedRecords != null) {
-                          setState(() {
-                            _records = updatedRecords;
-                          });
-                        }
-
-                        // Simpan status hasil scan (sebelum dikoreksi guru) untuk RM 3
-                        _durasiScan += DateTime.now().difference(mulaiScan);
-                        _statusSetelahScan = {for (final r in _records) r.studentId: r.status};
-                      },
-                    ),
-                  ),
-
-                ],
-              ),
-            ),
-          ),
-          
-          Expanded(
-            child: _isLoadingData 
-              ? const Center(child: CircularProgressIndicator())
-              : _selectedScheduleId == null 
-                ? Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.checklist_rtl, size: 60, color: Colors.grey.shade300),
-                        const SizedBox(height: 16),
-                        Text('Pilih jadwal terlebih dahulu.', style: TextStyle(color: Colors.grey.shade600)),
-                      ],
-                    ),
-                  )
-                : _records.isEmpty
-                  ? const Center(child: Text('Belum ada siswa di kelas ini.'))
-                  : ListView.builder(
-                      itemCount: _records.length,
-                      itemBuilder: (ctx, i) {
-                        final record = _records[i];
-                        return Card(
-                          elevation: 0,
-                          color: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            side: BorderSide(color: Colors.grey.shade200)
-                          ),
-                          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                          child: Padding(
-                            padding: const EdgeInsets.all(12.0),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(record.studentName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                                const SizedBox(height: 12),
-                                SegmentedButton<AttendanceStatus>(
-                                  segments: AttendanceStatus.values.map((s) => ButtonSegment(value: s, label: Text(s.label))).toList(),
-                                  selected: {record.status},
-                                  onSelectionChanged: (Set<AttendanceStatus> newSelection) {
-                                    setState(() => record.status = newSelection.first);
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-          ),
+          _judul(),
+          _kartuPengaturan(),
+          if (_records.isNotEmpty && !_isLoadingData) _ringkasanStatus(),
+          Expanded(child: _daftarSiswa()),
         ],
       ),
       bottomNavigationBar: _records.isNotEmpty ? Padding(
-        padding: const EdgeInsets.all(16),
-        child: FilledButton.icon(
-          onPressed: _saveData, 
-          icon: const Icon(Icons.save), 
-          label: const Text('Simpan Absensi', style: TextStyle(fontWeight: FontWeight.bold)),
-          style: FilledButton.styleFrom(
-            backgroundColor: Colors.indigo,
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))
-          ),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+        child: ElevatedButton.icon(
+          onPressed: _saveData,
+          icon: const Icon(Icons.save_outlined),
+          label: const Text('Simpan Absensi'),
+          style: siapTombol(SiapWarna.indigo, tinggi: 54),
         ),
       ) : null,
     );

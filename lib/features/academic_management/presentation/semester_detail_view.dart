@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'student_performance_view.dart'; 
+import '../../../core/theme/siap_ui.dart';
+import '../../../core/utils/nis_siswa.dart';
+import 'class_management_view.dart' show lencanaKelas;
+import 'student_performance_view.dart';
 
 // ============================================================================
 // HALAMAN 1: MENAMPILKAN DAFTAR KELAS
@@ -11,11 +14,37 @@ class SemesterDetailView extends StatelessWidget {
 
   const SemesterDetailView({super.key, required this.semesterId, required this.semesterName});
 
+  Widget _baris(IconData ikon, String teks) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        children: [
+          Icon(ikon, size: 18, color: SiapWarna.teksAbu),
+          const SizedBox(width: 6),
+          Expanded(child: Text(teks, style: const TextStyle(fontSize: 15, color: SiapWarna.teksAbu))),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text('Semester: $semesterName'),
+      backgroundColor: SiapWarna.latar,
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(kToolbarHeight),
+        // Subjudul status semester (hanya dibaca)
+        child: StreamBuilder<DocumentSnapshot>(
+          stream: FirebaseFirestore.instance.collection('semesters').doc(semesterId).snapshots(),
+          builder: (context, snap) {
+            final data = snap.data?.data() as Map<String, dynamic>?;
+            final status = data?['status'];
+            return siapAppBar(
+              'Semester $semesterName',
+              subjudul: status == null ? null : (status == 'Aktif' ? 'Semester sedang aktif' : 'Semester arsip'),
+            );
+          },
+        ),
       ),
       body: StreamBuilder<QuerySnapshot>(
         stream: FirebaseFirestore.instance
@@ -27,31 +56,24 @@ class SemesterDetailView extends StatelessWidget {
             return const Center(child: CircularProgressIndicator());
           }
           if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-            return const Center(child: Text('Belum ada kelas di semester ini.'));
+            return const SiapKosong(ikon: Icons.meeting_room_outlined, judul: 'Belum ada kelas di semester ini.');
           }
 
           final classes = snapshot.data!.docs;
 
-          return ListView.builder(
-            itemCount: classes.length,
-            padding: const EdgeInsets.all(16),
-            itemBuilder: (context, index) {
-              final doc = classes[index];
-              final data = doc.data() as Map<String, dynamic>;
-              final className = data['name'] ?? 'Tanpa Nama';
-              final level = data['level'] ?? '-';
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+            children: [
+              Text('${classes.length} kelas di semester ini',
+                  style: const TextStyle(fontSize: 15, color: SiapWarna.teksAbu, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 12),
+              ...classes.map((doc) {
+                final data = doc.data() as Map<String, dynamic>;
+                final className = data['name'] ?? 'Tanpa Nama';
+                final level = data['level'] ?? '-';
+                final wali = data['homeroomTeacherName'] ?? 'Belum ditugaskan';
 
-              return Card(
-                elevation: 1,
-                margin: const EdgeInsets.only(bottom: 12),
-                child: ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: Colors.indigo.shade50,
-                    child: const Icon(Icons.door_front_door, color: Colors.indigo),
-                  ),
-                  title: Text(className, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                  subtitle: Text('Tingkat: $level', style: const TextStyle(color: Colors.blue)),
-                  trailing: const Icon(Icons.chevron_right),
+                return SiapKartu(
                   onTap: () {
                     // Navigasi memanggil Widget halaman kedua yang ada di bawah file ini
                     Navigator.push(
@@ -65,9 +87,33 @@ class SemesterDetailView extends StatelessWidget {
                       ),
                     );
                   },
-                ),
-              );
-            },
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 60,
+                        height: 60,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(color: SiapWarna.indigo, borderRadius: BorderRadius.circular(16)),
+                        child: Text(lencanaKelas(className),
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 20)),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(className, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: SiapWarna.teks)),
+                            _baris(Icons.layers_outlined, 'Tingkat $level'),
+                            _baris(Icons.person_outline, 'Wali Kelas: $wali'),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right, color: SiapWarna.teksAbu),
+                    ],
+                  ),
+                );
+              }),
+            ],
           );
         },
       ),
@@ -78,7 +124,7 @@ class SemesterDetailView extends StatelessWidget {
 // ============================================================================
 // HALAMAN 2: MENAMPILKAN DAFTAR SISWA (Masih di dalam 1 file yang sama)
 // ============================================================================
-class _SemesterStudentListView extends StatelessWidget {
+class _SemesterStudentListView extends StatefulWidget {
   final String classId;
   final String className;
   final String semesterId;
@@ -90,71 +136,123 @@ class _SemesterStudentListView extends StatelessWidget {
   });
 
   @override
+  State<_SemesterStudentListView> createState() => _SemesterStudentListViewState();
+}
+
+class _SemesterStudentListViewState extends State<_SemesterStudentListView> {
+  /// Kata pencarian nama (hanya menyaring tampilan).
+  String _cari = '';
+
+  @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('Siswa: $className'),
-      ),
-      body: StreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance
-            .collection('classes')
-            .doc(classId)
-            .collection('students')
-            .orderBy('name') 
-            .snapshots(),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-            return const Center(child: Text('Belum ada data siswa di kelas ini.'));
-          }
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('classes')
+          .doc(widget.classId)
+          .collection('students')
+          .orderBy('name')
+          .snapshots(),
+      builder: (context, snapshot) {
+        final semua = snapshot.data?.docs ?? [];
+        Widget isi;
 
-          final students = snapshot.data!.docs;
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          isi = const Center(child: CircularProgressIndicator());
+        } else if (semua.isEmpty) {
+          isi = const SiapKosong(ikon: Icons.groups_outlined, judul: 'Belum ada data siswa di kelas ini.');
+        } else {
+          final kunci = _cari.trim().toLowerCase();
+          final students = kunci.isEmpty
+              ? semua
+              : semua.where((d) => ((d.data() as Map<String, dynamic>)['name'] ?? '').toString().toLowerCase().contains(kunci)).toList();
 
-          return ListView.builder(
-            itemCount: students.length,
-            padding: const EdgeInsets.all(12),
-            itemBuilder: (context, index) {
-              final doc = students[index];
-              final student = doc.data() as Map<String, dynamic>;
-              
-              student['studentId'] = doc.id; 
-              student['className'] = className; 
-              student['classId'] = classId;
+          isi = ListView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+            children: [
+              TextField(
+                decoration: siapInput(hint: 'Cari nama siswa', ikon: Icons.search),
+                onChanged: (v) => setState(() => _cari = v),
+              ),
+              const SizedBox(height: 14),
+              if (students.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 24),
+                  child: Text('Tidak ada siswa yang cocok.',
+                      textAlign: TextAlign.center, style: TextStyle(color: SiapWarna.teksAbu, fontSize: 15)),
+                ),
+              ...students.map((doc) {
+                final student = doc.data() as Map<String, dynamic>;
 
-              return Card(
-                elevation: 0.5,
-                margin: const EdgeInsets.symmetric(vertical: 4),
-                child: ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: Colors.blue.shade100,
-                    child: Text(
-                      student['name'].toString()[0].toUpperCase(),
-                      style: const TextStyle(color: Colors.blue, fontWeight: FontWeight.bold),
+                student['studentId'] = doc.id;
+                student['className'] = widget.className;
+                student['classId'] = widget.classId;
+
+                final nama = (student['name'] ?? '').toString();
+                final nis = nisDariDataSiswa(student);
+
+                void bukaRekap() {
+                  // Navigasi ke halaman Rapor Mini
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => StudentPerformanceView(
+                        studentData: student,
+                        semesterId: widget.semesterId,
+                      ),
                     ),
-                  ),
-                  title: Text(student['name'], style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Text('Email/NIS: ${student['email'] ?? '-'}'),
-                  trailing: const Icon(Icons.analytics, color: Colors.blue),
-                  onTap: () {
-                    // Navigasi ke halaman Rapor Mini
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => StudentPerformanceView(
-                          studentData: student,
-                          semesterId: semesterId,
+                  );
+                }
+
+                return SiapKartu(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+                  margin: const EdgeInsets.only(bottom: 10),
+                  onTap: bukaRekap,
+                  child: Row(
+                    children: [
+                      SiapAvatar(nama: nama, warna: SiapWarna.biru, latar: SiapWarna.biruMuda, ukuran: 46),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(siapNamaRapi(nama),
+                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: SiapWarna.teks)),
+                            const SizedBox(height: 2),
+                            Text(nis.isEmpty ? 'NIS -' : 'NIS $nis',
+                                style: const TextStyle(fontSize: 14, color: SiapWarna.teksAbu)),
+                          ],
                         ),
                       ),
-                    );
-                  },
-                ),
-              );
-            },
+                      const SizedBox(width: 8),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          backgroundColor: SiapWarna.indigoMuda,
+                          foregroundColor: SiapWarna.indigo,
+                          shape: const StadiumBorder(),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          textStyle: const TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w800, fontSize: 15),
+                        ),
+                        onPressed: bukaRekap,
+                        icon: const Icon(Icons.bar_chart_rounded, size: 20),
+                        label: const Text('Rekap'),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+            ],
           );
-        },
-      ),
+        }
+
+        return Scaffold(
+          backgroundColor: SiapWarna.latar,
+          appBar: siapAppBar(
+            'Siswa ${widget.className}',
+            subjudul: semua.isEmpty ? null : '${semua.length} siswa',
+          ),
+          body: isi,
+        );
+      },
     );
   }
 }

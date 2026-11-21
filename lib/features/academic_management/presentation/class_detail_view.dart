@@ -2,14 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../../core/theme/siap_ui.dart';
 // Import Provider CSV-mu di sini
-import 'import_csv_provider.dart'; 
+import 'import_csv_provider.dart';
 // Import layar registrasi wajah AI
 import 'RegisterStudentScreen.dart';
 import '../../../core/utils/nis_siswa.dart';
 
+/// Urutan hari untuk mengelompokkan jadwal (hanya tampilan).
+const _urutanHari = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+
 class ClassDetailView extends ConsumerStatefulWidget {
-  final dynamic classData; 
+  final dynamic classData;
 
   const ClassDetailView({super.key, required this.classData});
 
@@ -18,7 +22,45 @@ class ClassDetailView extends ConsumerStatefulWidget {
 }
 
 class _ClassDetailViewState extends ConsumerState<ClassDetailView> {
-  
+
+  // ===================================================================
+  // STATUS WAJAH (HANYA BACA)
+  // -------------------------------------------------------------------
+  // Membaca koleksi templat wajah di Firestore untuk menandai siswa yang
+  // sudah registrasi. Sengaja TIDAK memakai FaceDatabaseService.syncByClass
+  // karena fungsi itu mengosongkan cache wajah Hive di HP (dipakai presensi).
+  // Nama koleksi sama dengan FaceDatabaseService._firestoreCollection.
+  // ===================================================================
+  static const _koleksiWajah = 'face_embeddings';
+  Set<String>? _nisTerdaftar; // null = belum diketahui / gagal dibaca
+  String _kunciNisTerakhir = '';
+
+  Future<void> _muatStatusWajah(List<String> daftarNis) async {
+    final nisValid = daftarNis.where((n) => n.isNotEmpty).toList();
+    final hasil = <String>{};
+    try {
+      for (var i = 0; i < nisValid.length; i += 10) {
+        final potong = nisValid.sublist(i, i + 10 > nisValid.length ? nisValid.length : i + 10);
+        final snap = await FirebaseFirestore.instance
+            .collection(_koleksiWajah)
+            .where('nim', whereIn: potong) // sama dengan FaceDatabaseService.syncByClass
+            .get();
+        hasil.addAll(snap.docs.map((d) => (d.data()['nim'] ?? d.id).toString()));
+      }
+      if (mounted) setState(() => _nisTerdaftar = hasil);
+    } catch (_) {
+      // Mis. offline atau izin ditolak: status wajah tidak ditampilkan.
+      if (mounted) setState(() => _nisTerdaftar = null);
+    }
+  }
+
+  void _cekPerluMuatStatus(List<String> daftarNis) {
+    final kunci = daftarNis.join('|');
+    if (kunci == _kunciNisTerakhir) return;
+    _kunciNisTerakhir = kunci;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _muatStatusWajah(daftarNis));
+  }
+
   // ===================================================================
   // FUNGSI IMPORT CSV TERBARU (Menggunakan Provider yang Anda miliki)
   // ===================================================================
@@ -28,11 +70,11 @@ class _ClassDetailViewState extends ConsumerState<ClassDetailView> {
 
     // Menampilkan loading indikator
     showDialog(
-      context: context, 
-      barrierDismissible: false, 
+      context: context,
+      barrierDismissible: false,
       builder: (c) => const Center(child: CircularProgressIndicator())
     );
-    
+
     try {
       final result = await ref.read(importCsvControllerProvider.notifier).importStudentsToClass(classId);
 
@@ -59,7 +101,9 @@ class _ClassDetailViewState extends ConsumerState<ClassDetailView> {
         showDialog(
           context: context,
           builder: (c) => AlertDialog(
-            title: const Text('Baris yang dilewati'),
+            backgroundColor: Colors.white,
+            surfaceTintColor: Colors.transparent,
+            title: siapJudulDialog('Baris yang dilewati'),
             content: SingleChildScrollView(child: Text(result.skipped.join('\n'))),
             actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
           ),
@@ -79,198 +123,299 @@ class _ClassDetailViewState extends ConsumerState<ClassDetailView> {
     }
   }
 
+  // ===================================================================
+  // TAB 1: DAFTAR SISWA
+  // ===================================================================
+  Widget _tabSiswa(String classId, String className) {
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance.collection('classes').doc(classId).collection('students').orderBy('name').snapshots(),
+      builder: (context, snapshot) {
+        final docs = snapshot.data?.docs ?? [];
+        if (docs.isNotEmpty) {
+          _cekPerluMuatStatus(docs.map((d) => nisDariDataSiswa(d.data() as Map<String, dynamic>)).toList());
+        }
+
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          children: [
+            // TOMBOL IMPORT CSV DI BAGIAN ATAS (Lebih mudah diakses)
+            OutlinedButton.icon(
+              style: siapTombolGaris(SiapWarna.hijau, tinggi: 54).copyWith(
+                backgroundColor: const WidgetStatePropertyAll(Colors.white),
+              ),
+              onPressed: _handleImportCSV,
+              icon: const Icon(Icons.upload_file),
+              label: const Text('Import Data Siswa (CSV)'),
+            ),
+            const SizedBox(height: 8),
+            const Text('Format: nis, nama (jenis kelamin opsional)',
+                style: TextStyle(fontSize: 13, color: SiapWarna.teksAbu)),
+            const SizedBox(height: 16),
+
+            if (snapshot.connectionState == ConnectionState.waiting)
+              const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
+            else if (docs.isEmpty)
+              SiapKosong(
+                ikon: Icons.group_off_outlined,
+                judul: 'Belum ada siswa di kelas $className',
+                keterangan: 'Silakan tekan tombol Import di atas.',
+              )
+            else ...[
+              Text('${docs.length} siswa',
+                  style: const TextStyle(fontSize: 15, color: SiapWarna.teksAbu, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 10),
+              ...docs.map((doc) => _kartuSiswa(doc, classId)),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _kartuSiswa(QueryDocumentSnapshot doc, String classId) {
+    final data = doc.data() as Map<String, dynamic>;
+    final nama = (data['name'] ?? '').toString();
+    final nis = nisDariDataSiswa(data);
+    final bool? terdaftar = (_nisTerdaftar == null || nis.isEmpty) ? null : _nisTerdaftar!.contains(nis);
+
+    return SiapKartu(
+      padding: const EdgeInsets.fromLTRB(14, 14, 12, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              // Avatar inisial nama (foto wajah tidak disimpan)
+              SiapAvatar(nama: nama, ukuran: 48),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(siapNamaRapi(nama),
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: SiapWarna.teks)),
+                    const SizedBox(height: 2),
+                    Text(nis.isEmpty ? 'NIS -' : 'NIS $nis',
+                        style: const TextStyle(fontSize: 14, color: SiapWarna.teksAbu)),
+                  ],
+                ),
+              ),
+              // TOMBOL HAPUS
+              SiapTombolIkon(
+                ikon: Icons.delete_outline,
+                tooltip: 'Hapus Siswa',
+                onPressed: () => FirebaseFirestore.instance.collection('classes').doc(classId).collection('students').doc(doc.id).delete(),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              if (terdaftar == true)
+                const SiapPil(teks: 'Wajah terdaftar', ikon: Icons.check_circle_outline, warna: SiapWarna.hijau, latar: SiapWarna.hijauMuda)
+              else if (terdaftar == false)
+                const SiapPil(teks: 'Belum terdaftar', ikon: Icons.remove_circle_outline, warna: SiapWarna.teksAbu, latar: SiapWarna.abuMuda),
+              const Spacer(),
+              // TOMBOL REGISTRASI WAJAH AI
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  backgroundColor: SiapWarna.indigoMuda,
+                  foregroundColor: SiapWarna.indigo,
+                  shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  textStyle: const TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w800, fontSize: 15),
+                ),
+                icon: const Icon(Icons.center_focus_strong_outlined, size: 20),
+                label: Text(terdaftar == true ? 'Registrasi Ulang' : 'Daftarkan Wajah'),
+                onPressed: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => RegisterStudentScreen(
+                        initialNim: nis,
+                        initialName: data['name'],
+                        classId: classId,
+                        studentDocId: doc.id,
+                      ),
+                    ),
+                  );
+                  // Perbarui status wajah setelah kembali dari registrasi
+                  _kunciNisTerakhir = '';
+                  if (mounted) setState(() {});
+                },
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ===================================================================
+  // TAB 2: JADWAL & MATA PELAJARAN
+  // ===================================================================
+  static const _warnaMapel = [
+    (SiapWarna.indigo, SiapWarna.indigoMuda),
+    (Color(0xFF00897B), Color(0xFFE0F2F1)),
+    (SiapWarna.oranye, SiapWarna.oranyeMuda),
+    (Color(0xFF7E57C2), Color(0xFFEDE7F6)),
+    (SiapWarna.biru, SiapWarna.biruMuda),
+  ];
+
+  Widget _tabJadwal(String classId, String className) {
+    return Column(
+      children: [
+        Expanded(
+          child: StreamBuilder<QuerySnapshot>(
+            stream: FirebaseFirestore.instance.collection('schedules').where('classId', isEqualTo: classId).snapshots(),
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+              if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+                return const SiapKosong(
+                  ikon: Icons.calendar_month_outlined,
+                  judul: 'Belum ada jadwal untuk kelas ini.',
+                  keterangan: 'Tekan tombol di bawah untuk menambah jadwal pelajaran.',
+                );
+              }
+
+              // Kelompokkan per hari, lalu urutkan jam mulai (hanya urutan tampilan)
+              final perHari = <String, List<QueryDocumentSnapshot>>{};
+              for (final doc in snapshot.data!.docs) {
+                final hari = ((doc.data() as Map<String, dynamic>)['day'] ?? '-').toString();
+                perHari.putIfAbsent(hari, () => []).add(doc);
+              }
+              final hariUrut = perHari.keys.toList()
+                ..sort((a, b) {
+                  final ia = _urutanHari.indexOf(a), ib = _urutanHari.indexOf(b);
+                  return (ia < 0 ? 99 : ia).compareTo(ib < 0 ? 99 : ib);
+                });
+
+              int nomor = 0;
+              return ListView(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                children: [
+                  for (final hari in hariUrut) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6, bottom: 10),
+                      child: Text(hari,
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: SiapWarna.teksAbu)),
+                    ),
+                    for (final doc in (perHari[hari]!
+                      ..sort((a, b) => siapJam((a.data() as Map<String, dynamic>)['startTime'])
+                          .compareTo(siapJam((b.data() as Map<String, dynamic>)['startTime'])))))
+                      _kartuJadwal(doc, _warnaMapel[nomor++ % _warnaMapel.length]),
+                  ],
+                ],
+              );
+            },
+          ),
+        ),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+            child: SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: siapTombol(SiapWarna.indigo, tinggi: 54).copyWith(
+                  shape: const WidgetStatePropertyAll(StadiumBorder()),
+                ),
+                onPressed: () {
+                  showModalBottomSheet(
+                    context: context,
+                    isScrollControlled: true,
+                    backgroundColor: Colors.white,
+                    shape: siapBentukSheet,
+                    builder: (context) => _AddScheduleDialog(classId: classId, className: className),
+                  );
+                },
+                icon: const Icon(Icons.add_alarm),
+                label: const Text('Tambah Jadwal Mapel'),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _kartuJadwal(QueryDocumentSnapshot doc, (Color, Color) warna) {
+    final data = doc.data() as Map<String, dynamic>;
+    final mulai = siapJam(data['startTime']);
+    final selesai = siapJam(data['endTime']);
+    return SiapKartu(
+      padding: const EdgeInsets.fromLTRB(14, 14, 12, 14),
+      child: Row(
+        children: [
+          SiapIkonKotak(ikon: Icons.menu_book_outlined, warna: warna.$1, latar: warna.$2, ukuran: 50, bulat: true),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(siapNamaMapel((data['subjectName'] ?? '-').toString()),
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: SiapWarna.teks)),
+                const SizedBox(height: 2),
+                Text('Guru: ${data['teacherName']}', style: const TextStyle(fontSize: 14, color: SiapWarna.teksAbu)),
+                const SizedBox(height: 8),
+                SiapPil(
+                  teks: selesai.isEmpty ? mulai : '$mulai – $selesai',
+                  ikon: Icons.schedule,
+                  warna: SiapWarna.indigo,
+                  latar: SiapWarna.indigoMuda,
+                ),
+              ],
+            ),
+          ),
+          SiapTombolIkon(
+            ikon: Icons.delete_outline,
+            tooltip: 'Hapus Jadwal',
+            onPressed: () => FirebaseFirestore.instance.collection('schedules').doc(doc.id).delete(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tab(IconData ikon, String teks) {
+    return Tab(
+      height: 52,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [Icon(ikon, size: 22), const SizedBox(width: 8), Text(teks)],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final classId = widget.classData.id;
-    final className = widget.classData.name; 
+    final className = widget.classData.name;
 
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        backgroundColor: Colors.grey.shade50, // Latar belakang lebih bersih
-        appBar: AppBar(
-          title: Text('Data Kelas: $className', style: const TextStyle(fontWeight: FontWeight.bold)),
-          backgroundColor: Colors.indigo,
-          foregroundColor: Colors.white,
-          elevation: 0,
-          bottom: const TabBar(
+        backgroundColor: SiapWarna.latar,
+        appBar: siapAppBar(
+          'Data $className',
+          bawah: TabBar(
             labelColor: Colors.white,
-            unselectedLabelColor: Colors.white54,
+            unselectedLabelColor: Colors.white60,
             indicatorColor: Colors.amber, // Garis bawah tab berwarna emas
+            indicatorWeight: 4,
+            dividerColor: Colors.transparent,
+            labelStyle: const TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w800, fontSize: 15),
+            unselectedLabelStyle: const TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w600, fontSize: 15),
             tabs: [
-              Tab(icon: Icon(Icons.people), text: 'Daftar Siswa'),
-              Tab(icon: Icon(Icons.calendar_month), text: 'Jadwal & Mapel'),
+              _tab(Icons.people_outline, 'Daftar Siswa'),
+              _tab(Icons.calendar_month_outlined, 'Jadwal & Mapel'),
             ],
           ),
         ),
         body: TabBarView(
           children: [
-            // ==========================================
-            // TAB 1: DAFTAR SISWA (Dengan Desain Baru & AI)
-            // ==========================================
-            Column(
-              children: [
-                // TOMBOL IMPORT CSV DI BAGIAN ATAS (Lebih mudah diakses)
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    boxShadow: [BoxShadow(color: Colors.grey.shade200, blurRadius: 4, offset: const Offset(0, 2))]
-                  ),
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.green.shade700,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      elevation: 0,
-                    ),
-                    onPressed: _handleImportCSV, 
-                    icon: const Icon(Icons.upload_file),
-                    label: const Text('Import Data Siswa (CSV)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                  ),
-                ),
-                
-                const SizedBox(height: 8),
-
-                // DAFTAR SISWA
-                Expanded(
-                  child: StreamBuilder<QuerySnapshot>(
-                    stream: FirebaseFirestore.instance.collection('classes').doc(classId).collection('students').orderBy('name').snapshots(),
-                    builder: (context, snapshot) {
-                      if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-                      if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                        return Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.group_off_outlined, size: 80, color: Colors.grey.shade300),
-                              const SizedBox(height: 16),
-                              Text('Belum ada siswa di kelas $className', style: TextStyle(color: Colors.grey.shade600, fontSize: 16, fontWeight: FontWeight.bold)),
-                              const SizedBox(height: 8),
-                              const Text('Silakan tekan tombol Import di atas.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey)),
-                            ],
-                          ),
-                        );
-                      }
-
-                      return ListView.builder(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        itemCount: snapshot.data!.docs.length,
-                        itemBuilder: (context, index) {
-                          final doc = snapshot.data!.docs[index];
-                          final data = doc.data() as Map<String, dynamic>;
-
-                          return Card(
-                            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                            elevation: 1,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            child: ListTile(
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                              // Avatar inisial nama (foto wajah tidak disimpan)
-                              leading: CircleAvatar(
-                                radius: 24,
-                                backgroundColor: Colors.indigo.shade50,
-                                child: Text(data['name'][0].toUpperCase(), style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.indigo, fontSize: 20))
-                              ),
-                              title: Text(data['name'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                              subtitle: Text(nisDariDataSiswa(data).isEmpty ? '-' : nisDariDataSiswa(data)),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  // TOMBOL AI ANDA
-                                  IconButton(
-                                    icon: const Icon(Icons.camera_front, color: Colors.indigo),
-                                    tooltip: 'Daftarkan Wajah ke AI',
-                                    onPressed: () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (context) => RegisterStudentScreen(
-                                            initialNim: nisDariDataSiswa(data),
-                                            initialName: data['name'],
-                                            classId: classId, 
-                                            studentDocId: doc.id, 
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                  // TOMBOL HAPUS
-                                  IconButton(
-                                    icon: const Icon(Icons.delete_outline, color: Colors.red),
-                                    tooltip: 'Hapus Siswa',
-                                    onPressed: () => FirebaseFirestore.instance.collection('classes').doc(classId).collection('students').doc(doc.id).delete(),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-
-            // ==========================================
-            // TAB 2: JADWAL & MATA PELAJARAN (KODE ANDA TETAP AMAN)
-            // ==========================================
-            Column(
-              children: [
-                Expanded(
-                  child: StreamBuilder<QuerySnapshot>(
-                    stream: FirebaseFirestore.instance.collection('schedules').where('classId', isEqualTo: classId).snapshots(),
-                    builder: (context, snapshot) {
-                      if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-                      if (!snapshot.hasData || snapshot.data!.docs.isEmpty) return const Center(child: Text('Belum ada jadwal untuk kelas ini.'));
-
-                      return ListView.builder(
-                        itemCount: snapshot.data!.docs.length,
-                        itemBuilder: (context, index) {
-                          final doc = snapshot.data!.docs[index];
-                          final data = doc.data() as Map<String, dynamic>;
-                          return Card(
-                            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                            child: ListTile(
-                              leading: const CircleAvatar(backgroundColor: Colors.orange, child: Icon(Icons.book, color: Colors.white)),
-                              title: Text(data['subjectName'], style: const TextStyle(fontWeight: FontWeight.bold)),
-                              subtitle: Text('Guru: ${data['teacherName']}\n${data['day']}, ${data['startTime']} - ${data['endTime']}'),
-                              isThreeLine: true,
-                              trailing: IconButton(
-                                icon: const Icon(Icons.delete_outline, color: Colors.red),
-                                onPressed: () => FirebaseFirestore.instance.collection('schedules').doc(doc.id).delete(),
-                              ),
-                            ),
-                          );
-                        },
-                      );
-                    },
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      minimumSize: const Size(double.infinity, 50),
-                      padding: const EdgeInsets.all(16),
-                      backgroundColor: Colors.orange,
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: () {
-                      showDialog(
-                        context: context,
-                        builder: (context) => _AddScheduleDialog(classId: classId, className: className),
-                      );
-                    },
-                    icon: const Icon(Icons.add_alarm),
-                    label: const Text('Tambah Jadwal Mapel', style: TextStyle(fontWeight: FontWeight.bold)),
-                  ),
-                ),
-              ],
-            ),
+            _tabSiswa(classId, className),
+            _tabJadwal(classId, className),
           ],
         ),
       ),
@@ -279,7 +424,7 @@ class _ClassDetailViewState extends ConsumerState<ClassDetailView> {
 }
 
 // ============================================================================
-// FORM TAMBAH JADWAL (KODE ANDA TETAP SAMA PERSIS)
+// FORM TAMBAH JADWAL (bottom sheet; logika simpan tetap sama)
 // ============================================================================
 class _AddScheduleDialog extends StatefulWidget {
   final String classId;
@@ -292,10 +437,10 @@ class _AddScheduleDialog extends StatefulWidget {
 
 class _AddScheduleDialogState extends State<_AddScheduleDialog> {
   bool isLoading = true;
-  List<QueryDocumentSnapshot> allTeachersData = []; 
+  List<QueryDocumentSnapshot> allTeachersData = [];
   List<DropdownMenuItem<String>> filteredTeacherItems = [];
-  
-  final subjectController = TextEditingController(); 
+
+  final subjectController = TextEditingController();
   String? selectedTeacherId;
   String? selectedTeacherName;
   String selectedDay = 'Senin';
@@ -308,7 +453,7 @@ class _AddScheduleDialogState extends State<_AddScheduleDialog> {
     super.initState();
     _fetchTeachers();
     subjectController.addListener(() {
-      _filterDropdownGuru(); 
+      _filterDropdownGuru();
     });
   }
 
@@ -346,7 +491,7 @@ class _AddScheduleDialogState extends State<_AddScheduleDialog> {
         final spec = data['specialty'] ?? 'Umum';
         return DropdownMenuItem<String>(
           value: doc.id,
-          child: Text('$name ($spec)'), 
+          child: Text('$name ($spec)', overflow: TextOverflow.ellipsis),
         );
       }).toList();
 
@@ -360,79 +505,112 @@ class _AddScheduleDialogState extends State<_AddScheduleDialog> {
     });
   }
 
+  Widget _label(String teks) => Padding(
+        padding: const EdgeInsets.only(bottom: 8, top: 14),
+        child: Text(teks, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: SiapWarna.teks)),
+      );
+
   @override
   Widget build(BuildContext context) {
-    if (isLoading) return const AlertDialog(content: SizedBox(height: 100, child: Center(child: CircularProgressIndicator())));
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SafeArea(
+        child: isLoading
+            ? const SizedBox(height: 180, child: Center(child: CircularProgressIndicator()))
+            : SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SiapPegangan(),
+                    Text('Jadwal untuk ${widget.className}',
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: SiapWarna.teks)),
+                    _label('Nama Mapel'),
+                    TextField(
+                      controller: subjectController,
+                      decoration: siapInput(hint: 'cth: Matematika', ikon: Icons.menu_book_outlined),
+                    ),
 
-    return AlertDialog(
-      title: Text('Jadwal untuk ${widget.className}'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: subjectController,
-              decoration: const InputDecoration(labelText: 'Nama Mapel (Ketik manual, cth: matematika)'),
-            ),
-            const SizedBox(height: 10),
+                    _label('Pilih Guru Pengajar'),
+                    if (filteredTeacherItems.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 8),
+                        child: Text('⚠️ Belum ada guru yang terdaftar di database.', style: TextStyle(color: SiapWarna.merah)),
+                      ),
+                    DropdownButtonFormField<String>(
+                      decoration: siapInput(hint: 'Pilih guru', ikon: Icons.person_outline),
+                      isExpanded: true,
+                      value: selectedTeacherId,
+                      items: filteredTeacherItems,
+                      onChanged: (val) {
+                        setState(() {
+                          selectedTeacherId = val;
+                          final dataGuru = allTeachersData.firstWhere((doc) => doc.id == val).data() as Map<String, dynamic>;
+                          selectedTeacherName = dataGuru['name'];
+                        });
+                      },
+                    ),
 
-            if (filteredTeacherItems.isEmpty) 
-              const Text('⚠️ Belum ada guru yang terdaftar di database.', style: TextStyle(color: Colors.red)),
-            
-            DropdownButtonFormField<String>(
-              decoration: const InputDecoration(labelText: 'Pilih Guru Pengajar'),
-              value: selectedTeacherId,
-              items: filteredTeacherItems,
-              onChanged: (val) {
-                setState(() {
-                  selectedTeacherId = val;
-                  final dataGuru = allTeachersData.firstWhere((doc) => doc.id == val).data() as Map<String, dynamic>;
-                  selectedTeacherName = dataGuru['name'];
-                });
-              },
-            ),
-            const SizedBox(height: 10),
+                    _label('Hari'),
+                    DropdownButtonFormField<String>(
+                      decoration: siapInput(ikon: Icons.calendar_today_outlined),
+                      value: selectedDay,
+                      items: days.map((d) => DropdownMenuItem(value: d, child: Text(d))).toList(),
+                      onChanged: (val) => setState(() => selectedDay = val!),
+                    ),
 
-            DropdownButtonFormField<String>(
-              decoration: const InputDecoration(labelText: 'Hari'),
-              value: selectedDay,
-              items: days.map((d) => DropdownMenuItem(value: d, child: Text(d))).toList(),
-              onChanged: (val) => setState(() => selectedDay = val!),
-            ),
-            const SizedBox(height: 10),
-
-            Row(
-              children: [
-                Expanded(child: TextField(controller: startTimeController, decoration: const InputDecoration(labelText: 'Mulai'))),
-                const SizedBox(width: 10),
-                Expanded(child: TextField(controller: endTimeController, decoration: const InputDecoration(labelText: 'Selesai'))),
-              ],
-            ),
-          ],
-        ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _label('Mulai'),
+                              TextField(controller: startTimeController, decoration: siapInput(ikon: Icons.schedule)),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _label('Selesai'),
+                              TextField(controller: endTimeController, decoration: siapInput(ikon: Icons.schedule)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+                    ElevatedButton(
+                      style: siapTombol(SiapWarna.indigo, tinggi: 54),
+                      onPressed: () async {
+                        if (subjectController.text.isNotEmpty && selectedTeacherId != null) {
+                          await FirebaseFirestore.instance.collection('schedules').add({
+                            'classId': widget.classId,
+                            'className': widget.className,
+                            'subjectName': subjectController.text,
+                            'teacherId': selectedTeacherId,
+                            'teacherName': selectedTeacherName,
+                            'day': selectedDay,
+                            'startTime': startTimeController.text,
+                            'endTime': endTimeController.text,
+                            'createdAt': FieldValue.serverTimestamp(),
+                          });
+                          if (context.mounted) Navigator.pop(context);
+                        }
+                      },
+                      child: const Text('Simpan'),
+                    ),
+                    const SizedBox(height: 4),
+                    siapTombolBatal(context),
+                  ],
+                ),
+              ),
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
-        ElevatedButton(
-          onPressed: () async {
-            if (subjectController.text.isNotEmpty && selectedTeacherId != null) {
-              await FirebaseFirestore.instance.collection('schedules').add({
-                'classId': widget.classId,
-                'className': widget.className,
-                'subjectName': subjectController.text, 
-                'teacherId': selectedTeacherId,
-                'teacherName': selectedTeacherName,
-                'day': selectedDay,
-                'startTime': startTimeController.text,
-                'endTime': endTimeController.text,
-                'createdAt': FieldValue.serverTimestamp(),
-              });
-              if (context.mounted) Navigator.pop(context);
-            }
-          },
-          child: const Text('Simpan'),
-        ),
-      ],
     );
   }
 }

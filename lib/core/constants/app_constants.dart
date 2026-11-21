@@ -1,8 +1,8 @@
 class AppConstants {
   AppConstants._();
 
-  static const String appName = 'SIAP';
-  static const String appFullName = 'Sistem Informasi Akademik Pintar';
+  static const String appName = 'Edunara';
+  static const String appFullName = 'Presensi Wajah & Akademik Sekolah';
 
   // Nama koleksi Firestore
   static const String usersCollection = 'users';

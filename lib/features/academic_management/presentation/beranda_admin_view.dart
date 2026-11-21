@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:file_picker/file_picker.dart'; // TAMBAHAN: Package untuk import file JSON
+import 'package:intl/intl.dart';
 
 // PENTING: Sesuaikan path import ini dengan lokasi file riwayat_backup_page.dart Anda
 import 'riwayat_backup_page.dart';
 import '../../research/presentation/research_settings_sheet.dart';
 import '../../../core/backup/backup_service.dart';
+import '../../../core/theme/siap_ui.dart';
 
 class BerandaAdminView extends StatefulWidget {
   const BerandaAdminView({super.key});
@@ -186,14 +188,31 @@ class _BerandaAdminViewState extends State<BerandaAdminView> {
         return StatefulBuilder(
           builder: (context, setState) {
             return AlertDialog(
-              title: const Text('Tunjuk Guru Pengganti', style: TextStyle(fontWeight: FontWeight.bold)),
+              backgroundColor: Colors.white,
+              surfaceTintColor: Colors.transparent,
+              title: siapJudulDialog('Tunjuk Guru Pengganti'),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Guru Asli: $originalTeacherName', style: const TextStyle(color: Colors.grey)),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    decoration: BoxDecoration(color: SiapWarna.abuMuda, borderRadius: BorderRadius.circular(12)),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.person_outline, color: SiapWarna.teksAbu, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text('Guru Asli: $originalTeacherName',
+                              style: const TextStyle(color: SiapWarna.teksAbu, fontSize: 15)),
+                        ),
+                      ],
+                    ),
+                  ),
                   const SizedBox(height: 16),
-                  const Text('Pilih guru yang sedang kosong/tersedia:'),
+                  const Text('Pilih guru yang sedang kosong/tersedia:',
+                      style: TextStyle(fontWeight: FontWeight.w700, color: SiapWarna.teks)),
                   const SizedBox(height: 8),
                   StreamBuilder<QuerySnapshot>(
                     stream: FirebaseFirestore.instance.collection('users').where('role', isEqualTo: 'guru').snapshots(),
@@ -201,7 +220,8 @@ class _BerandaAdminViewState extends State<BerandaAdminView> {
                       if (!snapshot.hasData) return const CircularProgressIndicator();
                       final availableTeachers = snapshot.data!.docs.where((doc) => doc.id != originalTeacherId).toList();
                       return DropdownButtonFormField<String>(
-                        decoration: const InputDecoration(border: OutlineInputBorder(), labelText: 'Pilih Guru'),
+                        decoration: siapInput(hint: 'Pilih guru'),
+                        isExpanded: true,
                         value: selectedSubstituteId,
                         items: availableTeachers.map((doc) {
                           final data = doc.data() as Map<String, dynamic>;
@@ -219,16 +239,16 @@ class _BerandaAdminViewState extends State<BerandaAdminView> {
                 ],
               ),
               actions: [
-                TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
+                siapTombolBatal(context),
                 ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: Colors.indigo),
+                  style: siapTombol(SiapWarna.oranye, tinggi: 48),
                   onPressed: () async {
                     if (selectedSubstituteId != null) {
                       await FirebaseFirestore.instance.collection('schedules').doc(scheduleId).update({'isAbsent': true, 'substituteTeacherId': selectedSubstituteId, 'substituteTeacherName': selectedSubstituteName});
                       if (context.mounted) { Navigator.pop(context); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pengganti ditugaskan!'), backgroundColor: Colors.green)); }
                     }
                   },
-                  child: const Text('Tugaskan', style: TextStyle(color: Colors.white)),
+                  child: const Text('Tugaskan'),
                 ),
               ],
             );
@@ -246,18 +266,201 @@ class _BerandaAdminViewState extends State<BerandaAdminView> {
     await FirebaseFirestore.instance.collection('schedules').doc(scheduleId).update({'isAbsent': false, 'substituteTeacherId': null, 'substituteTeacherName': null});
   }
 
+  String _sapaan() {
+    final jam = DateTime.now().hour;
+    if (jam < 11) return 'Selamat pagi,';
+    if (jam < 15) return 'Selamat siang,';
+    if (jam < 18) return 'Selamat sore,';
+    return 'Selamat malam,';
+  }
+
+  /// Header indigo (menyatu dengan app bar) + 3 kartu ringkasan yang menumpang di bawahnya.
+  Widget _header(String userName, String userEmail, String rawRole, int jumlahJadwal) {
+    final tanggal = DateFormat('EEEE, d MMMM y', 'id_ID').format(DateTime.now());
+    return Stack(
+      children: [
+        Container(
+          height: 150,
+          decoration: const BoxDecoration(
+            color: SiapWarna.indigo,
+            borderRadius: BorderRadius.only(bottomLeft: Radius.circular(28), bottomRight: Radius.circular(28)),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(_sapaan(), style: const TextStyle(color: Colors.white70, fontSize: 15, fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 2),
+                        Text(userName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            const Icon(Icons.calendar_today_outlined, color: Colors.white70, size: 16),
+                            const SizedBox(width: 6),
+                            Text(tanggal, style: const TextStyle(color: Colors.white70, fontSize: 14)),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: () => _showProfileMenu(userName, userEmail, rawRole),
+                    child: Container(
+                      width: 58,
+                      height: 58,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white38, width: 4),
+                      ),
+                      child: Text(
+                        siapInisial(userName),
+                        style: const TextStyle(color: SiapWarna.indigo, fontSize: 24, fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              _RingkasanBeranda(jumlahJadwal: jumlahJadwal),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _kartuJadwal(QueryDocumentSnapshot doc) {
+    final data = doc.data() as Map<String, dynamic>;
+
+    final scheduleId = doc.id;
+    final className = data['className'] ?? 'Kelas';
+    final subjectName = data['subjectName'] ?? 'Mapel';
+    final teacherName = data['teacherName'] ?? 'Guru';
+    final teacherId = data['teacherId'] ?? '';
+    final jamMulai = siapJam(data['startTime']);
+    final jamSelesai = siapJam(data['endTime']);
+
+    final isAbsent = data['isAbsent'] ?? false;
+    final substituteName = data['substituteTeacherName'];
+
+    Color statusColor = SiapWarna.hijau;
+    Color statusLatar = SiapWarna.hijauMuda;
+    String statusText = 'Normal';
+    IconData statusIcon = Icons.check_circle_outline;
+
+    if (isAbsent && substituteName == null) {
+      statusColor = SiapWarna.merah;
+      statusLatar = SiapWarna.merahMuda;
+      statusText = 'Guru Kosong (Butuh Pengganti)';
+      statusIcon = Icons.error_outline;
+    } else if (isAbsent && substituteName != null) {
+      statusColor = SiapWarna.oranye;
+      statusLatar = SiapWarna.oranyeMuda;
+      statusText = 'Digantikan oleh $substituteName';
+      statusIcon = Icons.swap_horiz;
+    }
+
+    return SiapKartu(
+      garisTepi: (isAbsent && substituteName == null) ? const Color(0xFFF5C2C2) : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (jamMulai.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                children: [
+                  const Icon(Icons.schedule, color: SiapWarna.indigo, size: 18),
+                  const SizedBox(width: 6),
+                  Text(jamSelesai.isEmpty ? jamMulai : '$jamMulai – $jamSelesai',
+                      style: const TextStyle(color: SiapWarna.indigo, fontWeight: FontWeight.w700, fontSize: 15)),
+                ],
+              ),
+            ),
+          Text('$className – ${siapNamaMapel(subjectName.toString())}',
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: SiapWarna.teks)),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              const Icon(Icons.person_outline, color: SiapWarna.teksAbu, size: 18),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text('Guru Utama: $teacherName', style: const TextStyle(fontSize: 15, color: SiapWarna.teks)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SiapPil(teks: statusText, warna: statusColor, latar: statusLatar, ikon: statusIcon, ukuranHuruf: 14),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Divider(height: 1, color: SiapWarna.garis),
+          ),
+          if (!isAbsent)
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                style: siapTombolGaris(SiapWarna.merah, tinggi: 48),
+                onPressed: () => _markAsAbsent(scheduleId),
+                icon: const Icon(Icons.person_off_outlined),
+                label: const Text('Tandai Kosong'),
+              ),
+            )
+          else if (isAbsent && substituteName == null)
+            Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton.icon(
+                    style: siapTombol(SiapWarna.oranye, tinggi: 48),
+                    onPressed: () => _showSubstituteDialog(scheduleId, teacherId, teacherName),
+                    icon: const Icon(Icons.person_add_alt_1_outlined),
+                    label: const Text('Tunjuk Pengganti'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                siapTombolBatal(context, label: 'Batalkan', onPressed: () => _resetSchedule(scheduleId)),
+              ],
+            )
+          else
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: SiapWarna.indigo,
+                minimumSize: const Size(0, 44),
+                textStyle: const TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w800, fontSize: 15),
+              ),
+              onPressed: () => _resetSchedule(scheduleId),
+              icon: const Icon(Icons.restart_alt),
+              label: const Text('Kembalikan ke Normal'),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final today = _getTodayString();
 
     return Scaffold(
-      backgroundColor: Colors.grey.shade100,
-      body: currentUserId == null 
+      backgroundColor: SiapWarna.latar,
+      body: currentUserId == null
       ? const Center(child: CircularProgressIndicator())
       : StreamBuilder<DocumentSnapshot>(
         stream: FirebaseFirestore.instance.collection('users').doc(currentUserId).snapshots(),
         builder: (context, userSnapshot) {
-          
+
           String userName = 'Memuat...';
           String userEmail = '';
           String rawRole = 'admin';
@@ -269,44 +472,23 @@ class _BerandaAdminViewState extends State<BerandaAdminView> {
             rawRole = data['role'] ?? 'admin';
           }
 
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding: const EdgeInsets.fromLTRB(20, 50, 20, 20),
-                decoration: const BoxDecoration(
-                  color: Colors.indigo,
-                  borderRadius: BorderRadius.only(bottomLeft: Radius.circular(24), bottomRight: Radius.circular(24)),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Operasional Hari Ini', style: TextStyle(color: Colors.white70, fontSize: 16)),
-                        const SizedBox(height: 8),
-                        Text('Hari $today', style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold)),
-                      ],
-                    ),
-                    GestureDetector(
-                      onTap: () => _showProfileMenu(userName, userEmail, rawRole),
-                      child: CircleAvatar(
-                        radius: 24,
-                        backgroundColor: Colors.white24,
-                        child: Text(
-                          userName[0].toUpperCase(), 
-                          style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              
-              // ==========================================================
-              // PANEL DEVELOPER 
-              // ==========================================================
+          return StreamBuilder<QuerySnapshot>(
+            stream: FirebaseFirestore.instance.collection('schedules').where('day', isEqualTo: today).snapshots(),
+            builder: (context, snapshot) {
+              final memuat = snapshot.connectionState == ConnectionState.waiting;
+              // Urutkan menurut jam mulai (hanya urutan tampilan)
+              final schedules = [...?snapshot.data?.docs]
+                ..sort((a, b) => siapJam((a.data() as Map<String, dynamic>)['startTime'])
+                    .compareTo(siapJam((b.data() as Map<String, dynamic>)['startTime'])));
+
+              return ListView(
+                padding: const EdgeInsets.only(bottom: 24),
+                children: [
+                  _header(userName, userEmail, rawRole, schedules.length),
+
+                  // ==========================================================
+                  // PANEL DEVELOPER
+                  // ==========================================================
               if (rawRole == 'developer')
                 Container(
                   margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
@@ -413,136 +595,120 @@ class _BerandaAdminViewState extends State<BerandaAdminView> {
                     ],
                   ),
                 ),
-              // ==========================================================
+                  // ==========================================================
 
-              const Padding(
-                padding: EdgeInsets.fromLTRB(20, 24, 20, 8),
-                child: Text('Pantauan Jadwal Kelas', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87)),
-              ),
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(20, 24, 20, 12),
+                    child: SiapJudulBagian('Pantauan Jadwal Kelas'),
+                  ),
 
-              Expanded(
-                child: StreamBuilder<QuerySnapshot>(
-                  stream: FirebaseFirestore.instance.collection('schedules').where('day', isEqualTo: today).snapshots(),
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-                    if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                      // Bisa di-scroll agar tidak terpotong saat ruang tersisa sempit
-                      return Center(
-                        child: SingleChildScrollView(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.event_busy, size: 64, color: Colors.grey.shade400),
-                              const SizedBox(height: 16),
-                              Text('Tidak ada jadwal kelas untuk hari $today', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade600, fontSize: 16)),
-                            ],
-                          ),
+                  if (memuat)
+                    const Padding(
+                      padding: EdgeInsets.all(32),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (schedules.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: SiapKartu(
+                        padding: const EdgeInsets.fromLTRB(16, 28, 16, 28),
+                        child: Column(
+                          children: [
+                            const SiapIkonKotak(ikon: Icons.event_outlined, ukuran: 72, bulat: true),
+                            const SizedBox(height: 16),
+                            Text('Belum ada jadwal kelas hari $today',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: SiapWarna.teks)),
+                            const SizedBox(height: 6),
+                            const Text('Jadwal yang dibuat akan tampil di sini.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 14, color: SiapWarna.teksAbu)),
+                          ],
                         ),
-                      );
-                    }
-
-                    final schedules = snapshot.data!.docs;
-
-                    return ListView.builder(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      itemCount: schedules.length,
-                      itemBuilder: (context, index) {
-                        final doc = schedules[index];
-                        final data = doc.data() as Map<String, dynamic>;
-                        
-                        final scheduleId = doc.id;
-                        final className = data['className'] ?? 'Kelas';
-                        final subjectName = data['subjectName'] ?? 'Mapel';
-                        final teacherName = data['teacherName'] ?? 'Guru';
-                        final teacherId = data['teacherId'] ?? '';
-                        
-                        final isAbsent = data['isAbsent'] ?? false;
-                        final substituteName = data['substituteTeacherName'];
-                        
-                        Color statusColor = Colors.green;
-                        String statusText = 'Normal';
-                        IconData statusIcon = Icons.check_circle;
-
-                        if (isAbsent && substituteName == null) {
-                          statusColor = Colors.red;
-                          statusText = 'Guru Kosong (Butuh Pengganti)';
-                          statusIcon = Icons.warning;
-                        } else if (isAbsent && substituteName != null) {
-                          statusColor = Colors.orange;
-                          statusText = 'Digantikan oleh $substituteName';
-                          statusIcon = Icons.swap_horiz;
-                        }
-
-                        return Card(
-                          elevation: 2,
-                          margin: const EdgeInsets.only(bottom: 16),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          child: Padding(
-                            padding: const EdgeInsets.all(16.0),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Expanded(
-                                      child: Text('$className - $subjectName', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18), overflow: TextOverflow.ellipsis),
-                                    ),
-                                    const SizedBox(width: 8), 
-                                    Chip(
-                                      backgroundColor: statusColor.withOpacity(0.1),
-                                      label: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(statusIcon, color: statusColor, size: 16),
-                                          const SizedBox(width: 4),
-                                          Text(statusText, style: TextStyle(color: statusColor, fontWeight: FontWeight.bold, fontSize: 11)), 
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                Text('Guru Utama: $teacherName', style: const TextStyle(fontSize: 14, color: Colors.black87)),
-                                const Divider(height: 24),
-                                
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.end,
-                                  children: [
-                                    if (!isAbsent) ...[
-                                      OutlinedButton.icon(
-                                        onPressed: () => _markAsAbsent(scheduleId),
-                                        icon: const Icon(Icons.person_off, color: Colors.red),
-                                        label: const Text('Tandai Kosong', style: TextStyle(color: Colors.red)),
-                                        style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.red)),
-                                      ),
-                                    ] else if (isAbsent && substituteName == null) ...[
-                                      ElevatedButton.icon(
-                                        onPressed: () => _showSubstituteDialog(scheduleId, teacherId, teacherName),
-                                        icon: const Icon(Icons.person_add),
-                                        label: const Text('Tunjuk Pengganti'),
-                                        style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.white),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      TextButton(onPressed: () => _resetSchedule(scheduleId), child: const Text('Batalkan', style: TextStyle(color: Colors.grey))),
-                                    ] else ...[
-                                      TextButton.icon(onPressed: () => _resetSchedule(scheduleId), icon: const Icon(Icons.refresh), label: const Text('Kembalikan ke Normal')),
-                                    ]
-                                  ],
-                                )
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    );
-                  },
-                ),
-              ),
-            ],
+                      ),
+                    )
+                  else
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Column(children: schedules.map(_kartuJadwal).toList()),
+                    ),
+                ],
+              );
+            },
           );
         }
       ),
+    );
+  }
+}
+
+/// Tiga kartu ringkasan Beranda: Kelas Aktif, Jadwal Hari Ini, Semester.
+/// Hanya membaca data (semester berstatus Aktif dan kelas di semester itu).
+class _RingkasanBeranda extends StatelessWidget {
+  const _RingkasanBeranda({required this.jumlahJadwal});
+
+  final int jumlahJadwal;
+
+  Widget _kartu(IconData ikon, Color warna, Color latar, String nilai, String label) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: siapBayangan,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SiapIkonKotak(ikon: ikon, warna: warna, latar: latar, ukuran: 36),
+            const SizedBox(height: 10),
+            Text(nilai,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: SiapWarna.teks)),
+            const SizedBox(height: 2),
+            Text(label,
+                maxLines: 2,
+                style: const TextStyle(fontSize: 13, color: SiapWarna.teksAbu, height: 1.25)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance.collection('semesters').where('status', isEqualTo: 'Aktif').limit(1).snapshots(),
+      builder: (context, semSnap) {
+        final semDocs = semSnap.data?.docs ?? [];
+        final semesterId = semDocs.isEmpty ? null : semDocs.first.id;
+        final namaSemester = semDocs.isEmpty
+            ? '-'
+            : ((semDocs.first.data() as Map<String, dynamic>)['name'] ?? '-').toString();
+
+        return StreamBuilder<QuerySnapshot>(
+          stream: semesterId == null
+              ? const Stream<QuerySnapshot>.empty()
+              : FirebaseFirestore.instance.collection('classes').where('semesterId', isEqualTo: semesterId).snapshots(),
+          builder: (context, kelasSnap) {
+            final jumlahKelas = semesterId == null ? '0' : (kelasSnap.hasData ? '${kelasSnap.data!.docs.length}' : '…');
+            return IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _kartu(Icons.groups_outlined, SiapWarna.indigo, SiapWarna.indigoMuda, jumlahKelas, 'Kelas Aktif'),
+                  const SizedBox(width: 10),
+                  _kartu(Icons.schedule, const Color(0xFF00897B), const Color(0xFFE0F2F1), '$jumlahJadwal', 'Jadwal Hari Ini'),
+                  const SizedBox(width: 10),
+                  _kartu(Icons.calendar_month_outlined, const Color(0xFF7E57C2), const Color(0xFFEDE7F6), namaSemester, 'Semester'),
+                ],
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }

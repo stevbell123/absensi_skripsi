@@ -9,6 +9,8 @@ import '../../attendance/widgets/pdf_viewer_screen.dart';
 
 // Pastikan path ini sesuai dengan lokasi AppConstants di project Anda
 import '../../../../core/constants/app_constants.dart';
+import 'package:intl/intl.dart'
+;import '../../../core/theme/siap_ui.dart';
 
 class ModuleDetailView extends StatefulWidget {
   final String level;
@@ -129,31 +131,93 @@ class _ModuleDetailViewState extends State<ModuleDetailView> {
   // FUNGSI 3: HAPUS MODUL DARI DATABASE
   // =======================================================
   Future<void> _hapusModul(String docId, String title) async {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Hapus Modul', style: TextStyle(fontWeight: FontWeight.bold)),
-        content: Text('Apakah Anda yakin ingin menghapus modul "$title"?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx), 
-            child: const Text('Batal')
+    final ok = await siapKonfirmasi(
+      context,
+      ikon: Icons.delete_outline,
+      warna: SiapWarna.merah,
+      judul: 'Hapus Modul',
+      isi: 'Apakah Anda yakin ingin menghapus modul "$title"?',
+      labelOk: 'Ya, Hapus',
+    );
+    if (!ok) return;
+
+    await FirebaseFirestore.instance.collection('modules').doc(docId).delete();
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Modul berhasil dihapus!'), backgroundColor: Colors.green)
+      );
+    }
+  }
+
+  void _bukaModul(Map<String, dynamic> data, String title) {
+    final String? fileUrl = data['fileUrl'];
+    if (fileUrl != null && fileUrl.isNotEmpty) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => PdfViewerScreen(
+            pdfUrl: fileUrl,
+            pdfTitle: title,
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () async {
-              Navigator.pop(ctx); 
-              
-              await FirebaseFirestore.instance.collection('modules').doc(docId).delete();
-              
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Modul berhasil dihapus!'), backgroundColor: Colors.green)
-                );
-              }
-            },
-            child: const Text('Ya, Hapus', style: TextStyle(color: Colors.white)),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Link modul tidak ditemukan.'), backgroundColor: Colors.orange)
+      );
+    }
+  }
+
+  Widget _kartuModul(QueryDocumentSnapshot doc) {
+    final data = doc.data() as Map<String, dynamic>;
+    final title = data['title'] ?? 'Tanpa Nama';
+    final tanggal = (data['createdAt'] as Timestamp?)?.toDate();
+
+    return SiapKartu(
+      onTap: () => _bukaModul(data, title),
+      child: Row(
+        children: [
+          const SiapIkonKotak(ikon: Icons.picture_as_pdf_outlined, warna: SiapWarna.merah, latar: SiapWarna.merahMuda, ukuran: 50),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: SiapWarna.teks)),
+                if (tanggal != null) ...[
+                  const SizedBox(height: 2),
+                  Text('Diunggah ${DateFormat('d MMM y', 'id_ID').format(tanggal)}',
+                      style: const TextStyle(fontSize: 13, color: SiapWarna.teksAbu)),
+                ],
+                const SizedBox(height: 8),
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    backgroundColor: SiapWarna.indigoMuda,
+                    foregroundColor: SiapWarna.indigo,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    minimumSize: const Size(0, 40),
+                    shape: const StadiumBorder(),
+                    textStyle: const TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w800, fontSize: 14),
+                  ),
+                  onPressed: () => _bukaModul(data, title),
+                  icon: const Icon(Icons.open_in_new, size: 18),
+                  label: const Text('Buka Modul'),
+                ),
+              ],
+            ),
           ),
+          if (widget.isAdmin) ...[
+            const SizedBox(width: 8),
+            SiapTombolIkon(
+              ikon: Icons.delete_outline,
+              tooltip: 'Hapus Modul',
+              onPressed: () => _hapusModul(doc.id, title),
+            ),
+          ],
         ],
       ),
     );
@@ -161,102 +225,82 @@ class _ModuleDetailViewState extends State<ModuleDetailView> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text('Modul Kelas ${widget.level}')),
-      body: Column(
-        children: [
-          Expanded(
-            child: StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance
-                  .collection('modules')
-                  .where('level', isEqualTo: widget.level)
-                  .snapshots(),
-              builder: (context, snapshot) {
-                if (snapshot.hasError) return Center(child: Text('Error: ${snapshot.error}'));
-                if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-                if (!snapshot.hasData || snapshot.data!.docs.isEmpty) return const Center(child: Text('Folder Kelas Ini Masih Kosong.'));
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('modules')
+          .where('level', isEqualTo: widget.level)
+          .snapshots(),
+      builder: (context, snapshot) {
+        final jumlah = snapshot.data?.docs.length;
+        Widget isi;
+        if (snapshot.hasError) {
+          isi = Center(child: Text('Error: ${snapshot.error}'));
+        } else if (snapshot.connectionState == ConnectionState.waiting) {
+          isi = const Center(child: CircularProgressIndicator());
+        } else if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+          isi = SiapKosong(
+            ikon: Icons.folder_open_outlined,
+            judul: 'Folder kelas ini masih kosong',
+            keterangan: widget.isAdmin
+                ? 'Unggah modul PDF agar guru bisa membukanya.'
+                : 'Belum ada modul yang diunggah admin untuk kelas ini.',
+          );
+        } else {
+          isi = ListView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+            children: snapshot.data!.docs.map(_kartuModul).toList(),
+          );
+        }
 
-                final modules = snapshot.data!.docs;
-                return ListView.builder(
-                  itemCount: modules.length,
-                  itemBuilder: (context, index) {
-                    final doc = modules[index];
-                    final data = doc.data() as Map<String, dynamic>;
-                    final title = data['title'] ?? 'Tanpa Nama';
-                    
-                    // Mengambil data rekam jejak cloud (jika modul lama belum punya, berikan teks default)
-                    final uploadedVia = data['uploadedVia'] ?? 'Tidak diketahui';
-                    
-                    return ListTile(
-                      leading: const Icon(Icons.picture_as_pdf, color: Colors.red),
-                      title: Text(title),
-                      
-                      // PERUBAHAN: Modifikasi Subtitle agar menampilkan info cloud khusus untuk Admin
-                      subtitle: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Buka Modul'),
-                          if (widget.isAdmin) // Hanya muncul jika yang login adalah Admin
-                            Text(
-                              'Server: $uploadedVia', 
-                              style: const TextStyle(fontSize: 11, color: Colors.indigo, fontStyle: FontStyle.italic),
-                            ),
-                        ],
-                      ),
-                      
-                      trailing: widget.isAdmin 
-                        ? IconButton(
-                            icon: const Icon(Icons.delete, color: Colors.red),
-                            onPressed: () => _hapusModul(doc.id, title),
-                          )
-                        : null,
-
-                      onTap: () {
-                        final String? fileUrl = data['fileUrl'];
-                        if (fileUrl != null && fileUrl.isNotEmpty) {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => PdfViewerScreen(
-                                pdfUrl: fileUrl,
-                                pdfTitle: title,
-                              ),
-                            ),
-                          );
-                        } else {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Link modul tidak ditemukan.'), backgroundColor: Colors.orange)
-                          );
-                        }
-                      },
-                    );
-                  },
-                );
-              },
-            ),
+        return Scaffold(
+          backgroundColor: SiapWarna.latar,
+          appBar: siapAppBar(
+            'Modul Kelas ${widget.level}',
+            subjudul: jumlah == null || jumlah == 0 ? 'Materi pembelajaran' : '$jumlah modul',
           ),
-          
-          if (widget.isAdmin)
-            Padding(
-              padding: const EdgeInsets.all(24.0),
-              child: SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(backgroundColor: Colors.indigo),
-                  onPressed: _isUploading ? null : _pickAndUploadFile,
-                  icon: _isUploading 
-                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                    : const Icon(Icons.upload_file, color: Colors.white),
-                  label: Text(
-                    _isUploading ? 'Mengunggah...' : 'Upload Modul (Admin)',
-                    style: const TextStyle(color: Colors.white, fontSize: 16),
+          body: Column(
+            children: [
+              Expanded(child: isi),
+              if (widget.isAdmin)
+                SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_isUploading)
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 10),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.all(Radius.circular(4)),
+                              child: LinearProgressIndicator(minHeight: 5, color: SiapWarna.indigo, backgroundColor: SiapWarna.indigoMuda),
+                            ),
+                          )
+                        else
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 8),
+                            child: Text('Hanya file PDF', style: TextStyle(fontSize: 13, color: SiapWarna.teksAbu)),
+                          ),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            style: siapTombol(SiapWarna.indigo, tinggi: 54),
+                            onPressed: _isUploading ? null : _pickAndUploadFile,
+                            icon: _isUploading
+                              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                              : const Icon(Icons.upload_file),
+                            label: Text(_isUploading ? 'Mengunggah...' : 'Upload Modul (Admin)'),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ),
-        ],
-      ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

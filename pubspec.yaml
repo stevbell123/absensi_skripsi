@@ -1,5 +1,5 @@
 name: siap_app
-description: "SIAP - Sistem Informasi Akademik Pintar"
+description: "Edunara - Presensi Wajah & Akademik Sekolah"
 publish_to: 'none'
 version: 0.1.0
 
@@ -71,3 +71,17 @@ flutter:
   # Model AI untuk deteksi wajah on-device
   assets:
     - assets/models/
+    # Ilustrasi halaman Login (dipotong dari desain Figma "Skripsi UI", bendera merah-putih)
+    - assets/images/
+
+  # Huruf Nunito (lisensi SIL Open Font License, dari Google Fonts via Fontsource)
+  fonts:
+    - family: Nunito
+      fonts:
+        - asset: assets/fonts/Nunito-400.ttf
+        - asset: assets/fonts/Nunito-600.ttf
+          weight: 600
+        - asset: assets/fonts/Nunito-700.ttf
+          weight: 700
+        - asset: assets/fonts/Nunito-800.ttf
+          weight: 800
