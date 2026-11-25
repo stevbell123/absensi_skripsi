@@ -61,6 +61,10 @@ class _DatasetEvaluationPageState extends State<DatasetEvaluationPage> {
   double _progres = 0;
   final List<_Ringkasan> _hasil = [];
 
+  // Cek Cahaya (deteksi saja): T_Y diketik dari lembar penetapan
+  final _tyController = TextEditingController();
+  final List<_CekCahaya> _hasilCek = [];
+
   FaceDetectorService? _detector;
   FaceEmbeddingService? _embedding;
 
@@ -75,6 +79,7 @@ class _DatasetEvaluationPageState extends State<DatasetEvaluationPage> {
     _dibatalkan = true;
     _detector?.dispose();
     _embedding?.dispose();
+    _tyController.dispose();
     super.dispose();
   }
 
@@ -88,6 +93,7 @@ class _DatasetEvaluationPageState extends State<DatasetEvaluationPage> {
     setState(() {
       _folderDataset = path;
       _hasil.clear();
+      _hasilCek.clear();
       _peringatanJalan.clear();
       _status = '';
     });
@@ -289,6 +295,7 @@ class _DatasetEvaluationPageState extends State<DatasetEvaluationPage> {
       _berjalan = true;
       _dibatalkan = false;
       _hasil.clear();
+      _hasilCek.clear();
       _peringatanJalan.clear();
       _progres = 0;
       _status = 'Memuat model AI...';
@@ -440,6 +447,142 @@ class _DatasetEvaluationPageState extends State<DatasetEvaluationPage> {
     }
   }
 
+  // =========================================================================
+  // CEK CAHAYA (DETEKSI SAJA) — Bab III Subbab 3.2.7, Tabel 3.28
+  // =========================================================================
+  // Hanya deteksi ML Kit + luminansi. Tidak ada CLAHE, embedding, atau pencocokan,
+  // sehingga keputusan pengenalan tidak terlihat. Citra yang tidak sesuai dapat
+  // langsung diambil ulang pada hari yang sama. Hasil ditulis ke
+  // penelitian_cek_cahaya.csv (terpisah dari log wajah, tidak memengaruhi analisis).
+  Future<void> _cekCahaya() async {
+    if (_folderDataset == null) return;
+    _periksaFolder();
+    final isi = _isi;
+    if (isi == null) {
+      _tampilkanPesan(_galatFolder ?? 'Folder dataset belum dipilih.');
+      return;
+    }
+    if (isi.uji.isEmpty) {
+      _tampilkanPesan('Belum ada foto di subfolder kondisi.');
+      return;
+    }
+    final teksTy = _tyController.text.trim().replaceAll(',', '.');
+    final double? ty = teksTy.isEmpty ? null : double.tryParse(teksTy);
+    if (teksTy.isNotEmpty && ty == null) {
+      _tampilkanPesan('T_Y harus berupa angka, misalnya 97.08');
+      return;
+    }
+
+    setState(() {
+      _berjalan = true;
+      _dibatalkan = false;
+      _hasil.clear();
+      _hasilCek.clear();
+      _peringatanJalan.clear();
+      _progres = 0;
+      _status = 'Cek cahaya (deteksi saja)...';
+    });
+
+    final sesiId = 'cekcahaya_${DateTime.now().millisecondsSinceEpoch}';
+    final baris = <Map<String, dynamic>>[];
+    try {
+      _detector ??= FaceDetectorService();
+      for (int i = 0; i < isi.uji.length; i++) {
+        if (_dibatalkan) break;
+        final foto = isi.uji[i];
+        final hasil = await _ukurCahaya(foto, ty);
+        _hasilCek.add(hasil);
+        baris.add({
+          'waktu': ResearchLogger.waktuSekarang(),
+          'sesi_id': sesiId,
+          'file': foto.relatif,
+          'kondisi_cahaya': foto.kondisi,
+          'jumlah_wajah': hasil.jumlahWajah,
+          'luminansi_wajah': hasil.yw == null ? '' : ResearchLogger.ms(hasil.yw!),
+          'luminansi_latar': hasil.yl == null ? '' : ResearchLogger.ms(hasil.yl!),
+          'rasio_r': hasil.r == null ? '' : ResearchLogger.ms(hasil.r!),
+          'T_Y': ty ?? '',
+          'sesuai': hasil.sesuai == null ? '' : (hasil.sesuai! ? 'ya' : 'tidak'),
+          'keterangan': hasil.keterangan,
+        });
+        if (mounted) {
+          setState(() {
+            _progres = (i + 1) / isi.uji.length;
+            _status = 'Cek cahaya: ${foto.relatif}';
+          });
+        }
+        await Future.delayed(Duration.zero);
+      }
+      await ResearchLogger.catatCekCahaya(baris);
+      if (mounted) {
+        setState(() => _status = _dibatalkan
+            ? 'Cek cahaya dibatalkan. Hasil sebagian tersimpan di penelitian_cek_cahaya.csv.'
+            : '✅ Cek cahaya selesai (${baris.length} citra, sesi $sesiId). '
+                'Tersimpan di penelitian_cek_cahaya.csv.');
+      }
+    } catch (e) {
+      await ResearchLogger.catatCekCahaya(baris);
+      if (mounted) setState(() => _status = '❌ Error: $e');
+    } finally {
+      if (mounted) setState(() => _berjalan = false);
+    }
+  }
+
+  /// Ȳw, Ȳl, dan r = Ȳw/Ȳl satu foto dari bounding box wajah terbesar (sama dengan
+  /// evaluasi), lalu dicocokkan dengan aturan Tabel 3.28.
+  Future<_CekCahaya> _ukurCahaya(FotoUji foto, double? ty) async {
+    final faces = await _detector!.detectFaces(InputImage.fromFilePath(foto.file.path));
+    if (faces.isEmpty) {
+      return _CekCahaya(foto.relatif, foto.kondisi, 0, null, null, null,
+          'wajah tidak terdeteksi: periksa secara visual');
+    }
+    final raw = img.decodeImage(await foto.file.readAsBytes());
+    if (raw == null) {
+      return _CekCahaya(foto.relatif, foto.kondisi, faces.length, null, null, null,
+          'berkas gambar tidak bisa dibaca');
+    }
+    final citra = img.bakeOrientation(raw);
+    faces.sort((a, b) => (b.boundingBox.width * b.boundingBox.height)
+        .compareTo(a.boundingBox.width * a.boundingBox.height));
+    final lum = _luminansi(citra, faces.first.boundingBox);
+    final yw = lum.wajah, yl = lum.latar;
+    final double? r = (yw != null && yl != null && yl > 0) ? yw / yl : null;
+
+    bool? sesuai;
+    String ket = '';
+    switch (foto.kondisi) {
+      case 'memadai':
+        if (ty == null || yw == null) {
+          ket = 'isi T_Y untuk memeriksa';
+        } else {
+          sesuai = yw >= ty;
+          if (!sesuai) ket = 'Ȳw < T_Y: ambil ulang (memadai)';
+        }
+      case 'low_light':
+        if (ty == null || yw == null) {
+          ket = 'isi T_Y untuk memeriksa';
+        } else {
+          sesuai = yw < ty;
+          if (!sesuai) ket = 'Ȳw ≥ T_Y: ambil ulang (low-light)';
+        }
+      case 'backlight':
+        if (r == null) {
+          ket = 'latar tidak terbaca';
+        } else {
+          sesuai = r < 1;
+          if (!sesuai) ket = 'r ≥ 1: ambil ulang (backlight)';
+        }
+      default:
+        ket = 'kondisi tidak dikenal';
+    }
+    if (faces.length > 1) {
+      ket = [ket, '${faces.length} wajah, dipakai yang terbesar']
+          .where((s) => s.isNotEmpty)
+          .join('; ');
+    }
+    return _CekCahaya(foto.relatif, foto.kondisi, faces.length, yw, yl, sesuai, ket);
+  }
+
   void _tampilkanPesan(String pesan) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(pesan)));
   }
@@ -497,6 +640,7 @@ class _DatasetEvaluationPageState extends State<DatasetEvaluationPage> {
             ),
           ),
           _kartuIsiFolder(),
+          _kartuCekCahaya(),
           CheckboxListTile(
             value: _ujiDenganClahe,
             onChanged: _berjalan ? null : (v) => setState(() => _ujiDenganClahe = v!),
@@ -527,6 +671,7 @@ class _DatasetEvaluationPageState extends State<DatasetEvaluationPage> {
           ],
           if (_peringatanJalan.isNotEmpty)
             _kartuPeringatan('Perlu diperbaiki', _peringatanJalan, Colors.red),
+          if (_hasilCek.isNotEmpty) _kartuHasilCekCahaya(),
           if (_hasil.isNotEmpty) ...[
             const SizedBox(height: 16),
             const Text('Ringkasan Hasil',
@@ -624,6 +769,126 @@ class _DatasetEvaluationPageState extends State<DatasetEvaluationPage> {
     );
   }
 
+  /// Masukan T_Y dan tombol Cek Cahaya (deteksi saja), Bab III 3.2.7
+  Widget _kartuCekCahaya() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Cek Cahaya (deteksi saja)', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 4),
+            Text(
+              'Untuk citra uji, segera setelah diambil. Hanya deteksi wajah dan luminansi '
+              '(tanpa pengenalan). Aturan Tabel 3.28: memadai Ȳw ≥ T_Y, low-light Ȳw < T_Y, '
+              'backlight r < 1. T_Y dari lembar penetapan parameter.',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                SizedBox(
+                  width: 120,
+                  child: TextField(
+                    controller: _tyController,
+                    enabled: !_berjalan,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: 'T_Y',
+                      hintText: 'mis. 97.08',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _berjalan ? null : _cekCahaya,
+                    icon: const Icon(Icons.wb_sunny_outlined),
+                    label: const Text('Cek Cahaya'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Ringkasan Cek Cahaya per kondisi + daftar citra yang perlu diambil ulang atau dicek visual
+  Widget _kartuHasilCekCahaya() {
+    final perKondisi = <String, List<_CekCahaya>>{};
+    for (final h in _hasilCek) {
+      perKondisi.putIfAbsent(h.kondisi, () => []).add(h);
+    }
+    final ambilUlang = _hasilCek.where((h) => h.sesuai == false).toList();
+    final cekVisual = _hasilCek.where((h) => h.jumlahWajah == 0).toList();
+    final belum = _hasilCek.where((h) => h.sesuai == null && h.jumlahWajah > 0).length;
+    String angka(double? v) => v == null ? '-' : v.toStringAsFixed(1);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 16),
+        const Text('Hasil Cek Cahaya',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: DataTable(
+            columnSpacing: 14,
+            headingRowHeight: 36,
+            dataRowMinHeight: 32,
+            dataRowMaxHeight: 40,
+            columns: const [
+              DataColumn(label: Text('Kondisi')),
+              DataColumn(label: Text('Citra')),
+              DataColumn(label: Text('Sesuai')),
+              DataColumn(label: Text('Tidak sesuai')),
+              DataColumn(label: Text('Tak terdeteksi')),
+              DataColumn(label: Text('Belum dicek')),
+            ],
+            rows: perKondisi.entries.map((e) {
+              final d = e.value;
+              return DataRow(cells: [
+                DataCell(Text(e.key)),
+                DataCell(Text('${d.length}')),
+                DataCell(Text('${d.where((h) => h.sesuai == true).length}')),
+                DataCell(Text('${d.where((h) => h.sesuai == false).length}')),
+                DataCell(Text('${d.where((h) => h.jumlahWajah == 0).length}')),
+                DataCell(Text('${d.where((h) => h.sesuai == null && h.jumlahWajah > 0).length}')),
+              ]);
+            }).toList(),
+          ),
+        ),
+        if (belum > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text('$belum citra memadai/low-light belum dicek: isi T_Y lalu cek ulang.',
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+          ),
+        if (ambilUlang.isNotEmpty)
+          _kartuPeringatan(
+              'Ambil ulang pada kondisi yang sama',
+              ambilUlang
+                  .map((h) => '${h.file}: Ȳw ${angka(h.yw)}, r ${h.r?.toStringAsFixed(2) ?? '-'}. '
+                      '${h.keterangan}')
+                  .toList(),
+              Colors.red),
+        if (cekVisual.isNotEmpty)
+          _kartuPeringatan('Wajah tidak terdeteksi: verifikasi secara visual',
+              cekVisual.map((h) => h.file).toList(), Colors.orange),
+        if (ambilUlang.isEmpty && cekVisual.isEmpty && belum == 0)
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text('✅ Semua citra sesuai aturan Tabel 3.28.'),
+          ),
+      ],
+    );
+  }
+
   Widget _kartuPeringatan(String judul, List<String> pesan, MaterialColor warna) {
     return Card(
       color: warna.shade50,
@@ -658,6 +923,21 @@ class _DatasetEvaluationPageState extends State<DatasetEvaluationPage> {
     final sd = sqrt(v.fold<double>(0, (s, x) => s + (x - mean) * (x - mean)) / v.length);
     return '${mean.toStringAsFixed(1)}±${sd.toStringAsFixed(1)}';
   }
+}
+
+/// Hasil Cek Cahaya satu citra. [sesuai] null = belum bisa diperiksa (lihat [keterangan]).
+class _CekCahaya {
+  final String file;
+  final String kondisi;
+  final int jumlahWajah;
+  final double? yw;
+  final double? yl;
+  final bool? sesuai;
+  final String keterangan;
+  _CekCahaya(this.file, this.kondisi, this.jumlahWajah, this.yw, this.yl, this.sesuai,
+      this.keterangan);
+
+  double? get r => (yw != null && yl != null && yl! > 0) ? yw! / yl! : null;
 }
 
 class _HasilWajah {

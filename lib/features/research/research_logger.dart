@@ -1,11 +1,13 @@
 // =========================================================================
 // PENCATAT DATA PENELITIAN (CSV LOKAL)
 // =========================================================================
-// Dua jenis log:
+// Tiga jenis log:
 // 1. penelitian_log_wajah.csv  → 1 baris per wajah yang diproses
 //    (jarak, keputusan, latensi per tahap) → bahan RM 1 & RM 2
 // 2. penelitian_log_sesi.csv   → 1 baris per sesi absensi yang disimpan
-//    (metode wajah/manual, durasi, koreksi guru) → bahan RM 3
+//    (metode wajah/manual, durasi, koreksi guru) → bahan pengujian sistem pendukung
+// 3. penelitian_cek_cahaya.csv → 1 baris per citra dari tombol "Cek Cahaya (deteksi saja)"
+//    (Ȳw, Ȳl, r, sesuai Tabel 3.28) → verifikasi pencahayaan citra uji (Bab III 3.2.7)
 //
 // File CSV hanya disimpan di folder eksternal aplikasi pada HP uji (diambil
 // via kabel USB atau tombol "Bagikan Log") dan tidak dikirim ke cloud.
@@ -21,6 +23,7 @@ import '../../core/ai/face_matching_service.dart';
 class ResearchLogger {
   static const String fileWajah = 'penelitian_log_wajah.csv';
   static const String fileSesi = 'penelitian_log_sesi.csv';
+  static const String fileCekCahaya = 'penelitian_cek_cahaya.csv';
 
   static const List<String> kolomWajah = [
     'waktu', 'sumber', 'sesi_id', 'kondisi_cahaya', 'clahe', 'mode_verifikasi',
@@ -41,6 +44,12 @@ class ResearchLogger {
     // untuk 25 siswa terdaftar. Nama lama kolom ini: akurasi_scan_persen (posisi sama).
     'koreksi_batal_hadir', 'kesesuaian_scan_persen', 'kondisi_cahaya', 'clahe',
     'mode_verifikasi', 'waktu_simpan', 'durasi_sinkron_detik',
+  ];
+
+  /// Cek cahaya hanya memakai deteksi ML Kit dan luminansi, tanpa pengenalan wajah
+  static const List<String> kolomCekCahaya = [
+    'waktu', 'sesi_id', 'file', 'kondisi_cahaya', 'jumlah_wajah', 'luminansi_wajah',
+    'luminansi_latar', 'rasio_r', 'T_Y', 'sesuai', 'keterangan',
   ];
 
   static Future<void> _antreanTulis = Future.value();
@@ -106,6 +115,12 @@ class ResearchLogger {
     return _tulisCsv(fileSesi, kolomSesi, [baris]);
   }
 
+  /// Mencatat hasil Cek Cahaya (deteksi saja) untuk beberapa citra
+  static Future<void> catatCekCahaya(List<Map<String, dynamic>> baris) {
+    if (baris.isEmpty) return Future.value();
+    return _tulisCsv(fileCekCahaya, kolomCekCahaya, baris);
+  }
+
   // Penulisan file diserialkan agar baris dari siklus scan yang berdekatan tidak saling tumpang tindih
   static Future<void> _tulisCsv(
       String namaFile, List<String> kolom, List<Map<String, dynamic>> baris) {
@@ -135,7 +150,7 @@ class ResearchLogger {
   static Future<bool> bagikan() async {
     await _antreanTulis;
     final folder = await folderLog();
-    final files = [fileWajah, fileSesi]
+    final files = [fileWajah, fileSesi, fileCekCahaya]
         .map((n) => File('${folder.path}/$n'))
         .where((f) => f.existsSync())
         .map((f) => XFile(f.path))
