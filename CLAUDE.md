@@ -23,7 +23,10 @@ dulu disebut "validasi").
 
 - **RM 1:** pengaruh CLAHE per kondisi cahaya + latensi (A vs B, C vs D).
 - **RM 2:** verifikasi margin vs ambang tunggal pada FAR, FRR, MIR (A vs C, B vs D).
-- **RM 3:** konfigurasi terbaik vs absen manual di kelas (Eksperimen 3, 6 sesi).
+- Naskah 22 Nov hanya punya **2 RM**. Bekas "RM 3" kini **pengujian sistem pendukung** (di luar RM,
+  deskriptif tanpa uji signifikansi): konfigurasi terbaik vs absen manual di kelas, 6 sesi Senin–Sabtu,
+  ketepatan (3.11, 25 siswa terdaftar, status sebelum koreksi), ΔT = T manual − T aplikasi (3.12),
+  waktu sinkronisasi (3.13), kategori Tabel 3.30. Waktu resmi dari stopwatch; log hanya pembanding (>10 s dicatat).
 - Skenario: A = tanpa CLAHE tanpa margin, B = CLAHE, C = margin, D = CLAHE + margin.
 - Data: 30 siswa, kode = S + nomor absen; S01–S25 terdaftar, S26–S30 tidak terdaftar.
   Registrasi 25, kalibrasi 70, uji 300. Kalibrasi: terdaftar 1 memadai + 1 tidak memadai
@@ -36,8 +39,11 @@ dulu disebut "validasi").
   kenaikan FRR ≤ 4 poin; konfigurasi terbaik = syarat
   latensi rata-rata ≤ 600 ms, lalu FAR terendah → FRR+MIR terendah → MIR terendah → paling
   sederhana. Laporan **tidak memakai akurasi**. Wajah tidak terdeteksi (FTA) = ditolak.
-- Uji statistik: McNemar per metrik (FAR, FRR, MIR), binomial eksak bila b + c < 25 atau b/c = 0,
-  Wilcoxon untuk latensi. Ambang luminansi T_Y = (median Ȳw memadai + median Ȳw low-light)/2.
+- Uji statistik: **H1a/H1b** (A vs B, C vs D) McNemar per metrik (FAR, FRR, MIR), binomial eksak bila
+  b + c < 25 atau b/c = 0; **H1c** Wilcoxon latensi. **H2** (A vs C, B vs D) **tanpa uji signifikansi**:
+  proporsi citra yang keputusannya berubah + SK 95% Clopper-Pearson (margin selalu satu arah), kesimpulan
+  wajib menyertakan kenaikan FRR. Interaksi (D−B)−(C−A) deskriptif. Ambang luminansi
+  T_Y = (median Ȳw memadai + median Ȳw low-light)/2 (persamaan 3.3 di naskah memang median, dicek 26 Nov).
 
 ## Berkas penting
 | Berkas | Fungsi |
@@ -46,10 +52,10 @@ dulu disebut "validasi").
 | `lib/features/attendance/presentation/AttendanceScreen.dart` | Presensi otomatis 600 ms, penghitung gagal 5×, log live |
 | `lib/features/attendance/presentation/attendance_view.dart` | Input absensi guru, simpan (catat waktu sinkronisasi) |
 | `lib/features/research/research_config.dart` | Saklar Mode Penelitian (disimpan per HP di Hive, bukan per akun) |
-| `lib/features/research/research_logger.dart` | Log CSV lokal (tanpa nama, tidak dikirim ke cloud) |
+| `lib/features/research/research_logger.dart` | Log CSV lokal (tanpa nama, tidak dikirim ke cloud): log wajah, log sesi, `penelitian_cek_cahaya.csv` |
 | `lib/features/research/dataset_reader.dart` | Pembaca folder dataset (diuji di `test/dataset_reader_test.dart`) |
-| `lib/features/research/presentation/dataset_evaluation_page.dart` | Halaman Evaluasi Dataset (RM 1–2) |
-| `analisis_penelitian.py` | Analisis: `--mode kalibrasi` (alias lama `validasi`), `--mode uji`, tanpa mode untuk RM 3 |
+| `lib/features/research/presentation/dataset_evaluation_page.dart` | Halaman Evaluasi Dataset (RM 1–2) + tombol **Cek Cahaya (deteksi saja)** (Bab III 3.2.7) |
+| `analisis_penelitian.py` | Analisis: `--mode kalibrasi` (alias lama `validasi`), `--mode uji`, `--mode pendukung` (+ `--obs-waktu`, `--obs-siswa`, `--buat-templat-observasi`); tanpa mode = eksplorasi lama |
 | `analisis_colab.ipynb` | Notebook Colab dengan program analisis tertanam (cukup unggah CSV) |
 | `tools/buat_notebook_colab.py` | Membuat ulang notebook; **jalankan setiap kali `analisis_penelitian.py` diubah** |
 | `buat_struktur_dataset.py` | Membuat folder dataset berkode (`--bagian kalibrasi/uji/semua`) + ceklis + padanan rahasia |
@@ -65,10 +71,14 @@ dulu disebut "validasi").
 4. Analisis: `python analisis_penelitian.py --mode kalibrasi [--sesi-dataset ID] --wajah <csv>`
    → `lembar_penetapan_parameter.txt` (langkah τ, versi aplikasi, SHA-256 model; dicetak, ditandatangani)
    + `hasil_analisis/kalibrasi_*.csv/png`. Lalu `--mode uji --sesi-dataset ID`
-   → `hasil_analisis/uji_*.csv` (Bab IV). Alternatif: notebook Colab.
-5. Pasang konfigurasi terbaik di kode (poin C4), lalu Eksperimen 3: saklar Mode Penelitian
-   hidup → guru absen di HP itu → Bagikan Log → analisis tanpa `--mode` (pakai `--sesi` dan
-   `--padanan`). Log wajah presensi berisi NIS: analisis di laptop, bukan Colab (log sesi boleh ke Colab).
+   → `hasil_analisis/uji_*.csv` (Bab IV; H2 di `uji_margin_perubahan.csv`). Alternatif: notebook Colab.
+   Sebelum itu, citra uji dicek di HP pada hari pengambilan: Evaluasi Dataset → isi T_Y dari lembar →
+   **Cek Cahaya** → ambil ulang citra yang ditandai (hasil di `penelitian_cek_cahaya.csv`).
+5. Pasang konfigurasi terbaik di kode (poin C4), lalu pengujian sistem pendukung: saklar Mode Penelitian
+   hidup → guru absen di HP itu → Bagikan Log → isi lembar observasi (`--buat-templat-observasi`,
+   pemisah `;`, satu berkas siswa untuk 6 sesi, kolom `sesi_id` dari log) →
+   `python analisis_penelitian.py --mode pendukung --sesi <log sesi> --wajah <log wajah> --obs-waktu … --obs-siswa …`
+   → `hasil_analisis/pendukung_*.csv`. Mode ini hanya membaca kolom waktu/sumber/sesi_id dari log wajah.
 
 ## Format folder dataset
 ```
@@ -96,6 +106,17 @@ dataset_uji/            (dataset_kalibrasi/ sama, jumlah foto berbeda)
   jalankan `subst S: "<folder proyek>"` lalu build dari drive S: (hapus `.dart_tool/flutter_build` bila
   masih menyimpan path lama). Butuh SDK platform 31, 35, 36 (pasang via PowerShell Administrator).
 - `flutter test` — 21 uji (pembaca dataset, parser CSV siswa, contoh templat, pembacaan NIS).
+
+## Status per 26 November 2026 (branch `revisi-bab4-analisis`)
+- Kode disesuaikan dengan naskah `Skripsi Revisi 22 november 2026 (1).docx`: H2 Clopper-Pearson (tanpa
+  McNemar), pengujian sistem pendukung (detik/siswa + Mann-Whitney dihapus), lembar observasi dibaca skrip,
+  kolom `dikenali_benar_%`, tombol Cek Cahaya, notebook dibuat ulang. Keadaan sebelumnya utuh di branch
+  `revisi-21-november`.
+- Diuji: `flutter analyze` 0 error, `flutter test` 21 lulus, skrip semua mode dengan data sintetis.
+  **Belum diuji:** tombol Cek Cahaya di emulator/S10 asli.
+- Belum: poin C4 (τ/δ + konfigurasi terbaik di `face_matching_service.dart`) setelah lembar ditandatangani.
+- Naskah perlu disesuaikan tim: Tabel 3.38 (peran S10 vs iQOO terbalik), "SIAP versi 0.1.0" → Edunara,
+  sebut tombol Cek Cahaya di 3.2.7, tangkapan layar UI baru.
 
 ## Status per 13 November 2026
 - **Tampilan baru (hanya UI)** mengikuti desain Figma "Skripsi UI" (`Skripsi UI.pdf`, 27 layar): Login,
