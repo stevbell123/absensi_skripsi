@@ -90,8 +90,9 @@ dataset_uji/            (dataset_kalibrasi/ sama, jumlah foto berbeda)
 ## Verifikasi
 - `flutter analyze lib test` — target 0 error (ada 4 warning lama yang dibiarkan).
 - `flutter test test/dataset_reader_test.dart` — 7 uji pembaca folder.
-- `flutter build apk --release` (butuh `android/key.properties` + `android/app/siap-release.jks`,
-  dibuat 3 Nov 2026, di-ignore git; cadangan disimpan tim). Path proyek berspasi membuat build gagal:
+- `flutter build apk --release` (butuh `android/key.properties` + kunci `upload-keystore.jks` alias `upload`;
+  di laptop utama kunci ada di `C:/Users/Admin/`, di laptop lain taruh di `android/app/` dengan `storeFile=upload-keystore.jks`;
+  dibuat 7 Nov 2026, di-ignore git; paket siap-salin di `kunci_apk_edunara/` dalam folder proyek, di-ignore git). Path proyek berspasi membuat build gagal:
   jalankan `subst S: "<folder proyek>"` lalu build dari drive S: (hapus `.dart_tool/flutter_build` bila
   masih menyimpan path lama). Butuh SDK platform 31, 35, 36 (pasang via PowerShell Administrator).
 - `flutter test` — 21 uji (pembaca dataset, parser CSV siswa, contoh templat, pembacaan NIS).
