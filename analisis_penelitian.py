@@ -3,10 +3,13 @@
 # ==============================================================================
 # Membaca log CSV dari aplikasi (Mode Penelitian) dan menjawab:
 #   RM 1: Pengaruh CLAHE terhadap kinerja pengenalan wajah per kondisi
-#         pencahayaan + latensi pemrosesan
+#         pencahayaan + latensi pemrosesan (H1a, H1b: McNemar/binomial eksak;
+#         H1c: Wilcoxon)
 #   RM 2: Pengaruh verifikasi margin terhadap FAR, FRR, MIR dibanding
-#         ambang jarak tunggal (termasuk sweep ambang & margin)
-#   RM 3: Kinerja operasional konfigurasi terbaik vs presensi manual
+#         ambang jarak tunggal (H2: proporsi citra yang keputusannya berubah
+#         + selang kepercayaan 95% Clopper-Pearson, tanpa uji signifikansi)
+#   Pengujian sistem pendukung (di luar rumusan masalah, deskriptif): 6 sesi
+#         presensi di kelas, aplikasi vs presensi manual (Bab III 3.2.9, 3.5.4)
 #
 # Definisi metrik (identifikasi open-set):
 #   FAR = impostor (orang tak terdaftar) yang diterima / total impostor
@@ -31,6 +34,14 @@
 #
 #   Pengujian pada data uji dengan parameter dari lembar penetapan:
 #   python analisis_penelitian.py --mode uji --sesi-dataset <sesi_id dataset_uji>
+#
+#   Pengujian sistem pendukung (log sesi + lembar observasi Tabel 3.31 dan 3.32):
+#   python analisis_penelitian.py --buat-templat-observasi      (sekali, buat lembar kosong)
+#   python analisis_penelitian.py --mode pendukung --sesi penelitian_log_sesi.csv
+#          --wajah penelitian_log_wajah.csv
+#          --obs-waktu lembar_observasi_waktu.csv --obs-siswa lembar_observasi_siswa.csv
+#   → ketepatan pencatatan (3.11), ΔT (3.12), waktu sinkronisasi (3.13), jumlah per
+#     kategori Tabel 3.30, dan tanda sesi yang selisih stopwatch vs log > 10 detik.
 #
 #   Semua keluaran memakai kode siswa S01–S30, bukan NIM.
 #
@@ -114,9 +125,14 @@ def muat_log_sesi(path):
         df = df.rename(columns={"akurasi_scan_persen": "kesesuaian_scan_persen"})
     for k in ["jumlah_siswa", "durasi_total_detik", "durasi_scan_detik", "hadir_hasil_scan",
               "hadir_akhir", "koreksi_total", "koreksi_jadi_hadir", "koreksi_batal_hadir",
-              "kesesuaian_scan_persen", "clahe"]:
+              "kesesuaian_scan_persen", "clahe", "durasi_sinkron_detik"]:
+        if k not in df:  # log lama belum punya kolom waktu sinkronisasi
+            df[k] = np.nan
         df[k] = pd.to_numeric(df[k], errors="coerce")
-    df["detik_per_siswa"] = df["durasi_total_detik"] / df["jumlah_siswa"]
+    for k in ["sesi_id", "metode", "tanggal", "kelas", "mapel", "waktu_simpan"]:
+        if k not in df:
+            df[k] = ""
+        df[k] = df[k].fillna("").astype(str).str.strip()
     return df
 
 
@@ -157,6 +173,15 @@ def mcnemar(b, c):
     if stats is None or b + c == 0:
         return np.nan
     return stats.binomtest(min(b, c), b + c, 0.5).pvalue
+
+
+def clopper_pearson(k, n, alpha=0.05):
+    """Selang kepercayaan (1 − alpha) metode Clopper-Pearson (eksak) untuk proporsi k/n."""
+    if n == 0 or stats is None:
+        return np.nan, np.nan
+    bawah = 0.0 if k == 0 else float(stats.beta.ppf(alpha / 2, k, n - k + 1))
+    atas = 1.0 if k == n else float(stats.beta.ppf(1 - alpha / 2, k + 1, n - k))
+    return bawah, atas
 
 
 def simpan(df, keluar, nama):
@@ -261,14 +286,14 @@ def analisis_rm2(ds, keluar):
             rekomendasi.append({"konfigurasi": f"{label} + {mode}",
                                 "total_error_%": m["FAR_%"] + m["FRR_%"] + m["MIR_%"], **m})
 
-        # Uji McNemar: misidentifikasi & penolakan, pasangan = foto yang sama
+        # Perubahan salah identifikasi akibat margin, pasangan = foto yang sama. Tanpa uji
+        # signifikansi: margin hanya mengubah terima → tolak, jadi arahnya pasti (Bab III 3.5.6)
         gen = g[g["terdaftar"] == 1]
         p_t, p_m = prediksi(gen, ambang_app), prediksi(gen, ambang_app, margin_app)
         mi_t = (p_t != UNKNOWN) & (p_t != gen["label_nim"])
         mi_m = (p_m != UNKNOWN) & (p_m != gen["label_nim"])
         b, c = int((mi_t & ~mi_m).sum()), int((~mi_t & mi_m).sum())
-        catat(f"\n[{label}] McNemar MIR: {b} kasus salah-identitas dicegah margin, "
-              f"{c} kasus baru; p = {mcnemar(b, c):.4g}")
+        catat(f"\n[{label}] MIR: {b} kasus salah identifikasi dicegah margin, {c} kasus baru")
 
         # Sweep ambang
         sweep = []
@@ -319,7 +344,8 @@ def analisis_rm2(ds, keluar):
     simpan(tabel, keluar, "rm2_perbandingan_mode.csv")
 
     rek = pd.DataFrame(rekomendasi).sort_values(["total_error_%", "MIR_%", "FAR_%"])
-    catat("\nPeringkat konfigurasi (total error = FAR + FRR + MIR) → kandidat 'konfigurasi terbaik' RM 3:")
+    catat("\nPeringkat konfigurasi (total error = FAR + FRR + MIR), eksplorasi saja; "
+          "konfigurasi terbaik resmi ditetapkan oleh --mode kalibrasi:")
     catat(rek[["konfigurasi", "total_error_%", "FAR_%", "FRR_%", "MIR_%"]].to_string(index=False))
     simpan(rek, keluar, "rm2_peringkat_konfigurasi.csv")
 
@@ -361,57 +387,267 @@ def analisis_live(live, keluar):
 
 
 # ==============================================================================
-# RM 3: OPERASIONAL WAJAH VS MANUAL
+# PENGUJIAN SISTEM PENDUKUNG (Bab III 3.2.9 dan 3.5.4; deskriptif, tanpa uji signifikansi)
 # ==============================================================================
-def analisis_rm3(sesi, keluar):
+# Waktu presensi resmi diambil dari stopwatch pengamat (lembar observasi Tabel 3.31).
+# Log aplikasi menjadi pembanding: rentang dari frame pertama log pemindaian sampai
+# waktu simpan di log sesi. Selisih stopwatch vs log > 10 detik diberi catatan.
+BATAS_SELISIH_LOG_DETIK = 10
+JUMLAH_TERDAFTAR = 25
+KATEGORI_HASIL = ["Berhasil", "Salah nama", "Gagal dikenali", "Berhasil ditolak", "Penerimaan palsu"]
+KATEGORI_TERDAFTAR = {"Berhasil", "Salah nama", "Gagal dikenali"}
+KATEGORI_TIDAK_TERDAFTAR = {"Berhasil ditolak", "Penerimaan palsu"}
+HARI_SESI = [("Senin", "Manual → Aplikasi"), ("Selasa", "Aplikasi → Manual"),
+             ("Rabu", "Manual → Aplikasi"), ("Kamis", "Aplikasi → Manual"),
+             ("Jumat", "Manual → Aplikasi"), ("Sabtu", "Aplikasi → Manual")]
+KOLOM_OBS_WAKTU = ["sesi", "hari_tanggal", "urutan", "hadir", "t_manual_menit", "t_aplikasi_menit",
+                   "t_sinkron_detik", "online", "sesi_id", "catatan"]
+KOLOM_OBS_SISWA = ["sesi", "kode_siswa", "status", "hadir_guru", "kategori", "status_aplikasi", "sesuai"]
+
+
+def _ya(seri):
+    return seri.fillna("").astype(str).str.strip().str.lower().isin(["ya", "y", "1", "true", "hadir"])
+
+
+def _angka(seri):
+    """Angka dari lembar yang diketik di Excel bahasa Indonesia (koma desimal diterima)."""
+    return pd.to_numeric(seri.fillna("").astype(str).str.strip().str.replace(",", ".", regex=False),
+                         errors="coerce")
+
+
+def _baca_lembar_csv(path):
+    """Lembar observasi boleh dipisah ';' (Excel bahasa Indonesia) atau ','."""
+    with open(path, encoding="utf-8-sig") as f:
+        kepala = f.readline()
+    sep = ";" if kepala.count(";") > kepala.count(",") else ","
+    df = pd.read_csv(path, sep=sep, dtype=str, encoding="utf-8-sig").fillna("")
+    df.columns = [c.strip().lower() for c in df.columns]
+    return df.apply(lambda s: s.str.strip())
+
+
+def buat_templat_observasi(folder="."):
+    """Lembar observasi kosong Tabel 3.31 (waktu per sesi) dan Tabel 3.32 (hasil per siswa,
+    6 sesi dalam satu berkas). Dipisah ';' agar terbuka rapi di Excel bahasa Indonesia."""
+    waktu = pd.DataFrame([{"sesi": i, "hari_tanggal": f"{hari}/", "urutan": urutan}
+                          for i, (hari, urutan) in enumerate(HARI_SESI, start=1)],
+                         columns=KOLOM_OBS_WAKTU)
+    siswa = pd.DataFrame([{"sesi": i, "kode_siswa": f"S{no:02d}",
+                           "status": "T" if no <= JUMLAH_TERDAFTAR else "TT"}
+                          for i in range(1, len(HARI_SESI) + 1) for no in range(1, 31)],
+                         columns=KOLOM_OBS_SISWA)
+    for nama, df in [("lembar_observasi_waktu.csv", waktu), ("lembar_observasi_siswa.csv", siswa)]:
+        path = os.path.join(folder, nama)
+        if os.path.exists(path):
+            print(f"ℹ️  {path} sudah ada, tidak ditimpa.")
+            continue
+        df.to_csv(path, sep=";", index=False, encoding="utf-8-sig")
+        print(f"✅ {path}")
+    print("Isian: hadir_guru = Ya/Tidak; kategori = " + ", ".join(KATEGORI_HASIL) +
+          " (kosongkan bila tidak hadir); status_aplikasi = hadir/izin/sakit/alpa sebelum koreksi; "
+          "waktu dalam menit (koma atau titik desimal), t_sinkron dalam detik; online = Ya/Tidak; "
+          "sesi_id = ID sesi dari log aplikasi (untuk pembanding stopwatch vs log).")
+
+
+def rentang_log_per_sesi(path_wajah, sesi_wajah):
+    """Detik dari frame pertama di log pemindaian sampai waktu simpan di log sesi. Hanya kolom
+    waktu, sumber, dan sesi_id yang dibaca dari log wajah (tanpa NIS)."""
+    hasil = pd.DataFrame({"sesi_id": sesi_wajah["sesi_id"], "frame_pertama": "",
+                          "rentang_log_detik": np.nan})
+    if not path_wajah or not os.path.exists(path_wajah):
+        return hasil
+    live = pd.read_csv(path_wajah, usecols=lambda c: c in ("waktu", "sumber", "sesi_id"), dtype=str)
+    if not {"waktu", "sumber", "sesi_id"} <= set(live.columns):
+        return hasil
+    live = live[live["sumber"] == "live"]
+    pertama = pd.to_datetime(live["waktu"], errors="coerce").groupby(live["sesi_id"]).min()
+    mulai = sesi_wajah["sesi_id"].map(pertama)
+    simpan_ = pd.to_datetime(sesi_wajah["waktu_simpan"].replace("", np.nan), errors="coerce")
+    hasil["frame_pertama"] = mulai.dt.strftime("%Y-%m-%d %H:%M:%S").fillna("").values
+    hasil["rentang_log_detik"] = (simpan_ - mulai).dt.total_seconds().round(1).values
+    return hasil
+
+
+def ringkas_deskriptif(df, kolom):
+    """Rata-rata, simpangan baku, minimum, dan maksimum antarsesi."""
+    baris = []
+    for k, label in kolom:
+        s = df[k].dropna() if k in df else pd.Series(dtype=float)
+        baris.append({"indikator": label, "n_sesi": len(s),
+                      "rata_rata": round(s.mean(), 2) if len(s) else np.nan,
+                      "sd": round(s.std(ddof=1), 2) if len(s) > 1 else np.nan,
+                      "min": round(s.min(), 2) if len(s) else np.nan,
+                      "maks": round(s.max(), 2) if len(s) else np.nan})
+    return pd.DataFrame(baris)
+
+
+def hitung_observasi_siswa(obs):
+    """Ketepatan pencatatan per sesi (persamaan 3.11) dan jumlah per kategori Tabel 3.30."""
+    obs = obs.copy()
+    obs["sesi"] = obs["sesi"].astype(str)
+    obs["status"] = obs["status"].str.upper()
+    peringatan = []
+    ter = obs[obs["status"] == "T"].copy()
+    hadir_app = ter["status_aplikasi"].str.lower() == "hadir"  # izin/sakit/alpa = tidak hadir
+    ter["sesuai_hitung"] = hadir_app == _ya(ter["hadir_guru"])
+    diisi = ter["sesuai"].str.len() > 0
+    beda = ter[diisi & (_ya(ter["sesuai"]) != ter["sesuai_hitung"])]
+    for _, r in beda.iterrows():
+        peringatan.append(f"Sesi {r['sesi']} {r['kode_siswa']}: kolom sesuai = '{r['sesuai']}', "
+                          f"tetapi hadir_guru = '{r['hadir_guru']}' dan status_aplikasi = "
+                          f"'{r['status_aplikasi']}'")
+
+    def kategori_salah(r):
+        k = r["kategori"]
+        if not k:
+            return False
+        if k not in KATEGORI_HASIL:
+            return True
+        return k not in (KATEGORI_TERDAFTAR if r["status"] == "T" else KATEGORI_TIDAK_TERDAFTAR)
+
+    for _, r in obs[obs.apply(kategori_salah, axis=1)].iterrows():
+        peringatan.append(f"Sesi {r['sesi']} {r['kode_siswa']} ({r['status']}): kategori "
+                          f"'{r['kategori']}' tidak sesuai Tabel 3.30")
+    for _, r in obs[(obs["kategori"] != "") & ~_ya(obs["hadir_guru"])].iterrows():
+        peringatan.append(f"Sesi {r['sesi']} {r['kode_siswa']}: tidak hadir menurut guru, "
+                          f"tetapi kategori diisi '{r['kategori']}'")
+
+    per_sesi = ter.groupby("sesi", sort=False).agg(
+        n_terdaftar=("kode_siswa", "size"), sesuai=("sesuai_hitung", "sum")).reset_index()
+    per_sesi["ketepatan_%"] = (100 * per_sesi["sesuai"] / per_sesi["n_terdaftar"]).round(2)
+    for _, r in per_sesi[per_sesi["n_terdaftar"] != JUMLAH_TERDAFTAR].iterrows():
+        peringatan.append(f"Sesi {r['sesi']}: {r['n_terdaftar']} baris siswa terdaftar "
+                          f"(seharusnya {JUMLAH_TERDAFTAR})")
+    jumlah = (obs[obs["kategori"].isin(KATEGORI_HASIL)]
+              .pivot_table(index="sesi", columns="kategori", values="kode_siswa", aggfunc="count")
+              .reindex(columns=KATEGORI_HASIL).fillna(0).astype(int).reset_index())
+    per_sesi = per_sesi.merge(jumlah, on="sesi", how="left")
+    per_sesi["hadir_menurut_guru"] = per_sesi["sesi"].map(
+        obs[_ya(obs["hadir_guru"])].groupby("sesi").size()).fillna(0).astype(int)
+    return per_sesi, peringatan
+
+
+def analisis_sistem_pendukung(sesi, keluar, path_wajah=None, path_obs_waktu=None, path_obs_siswa=None):
     catat("\n" + "=" * 78)
-    catat("RM 3: KINERJA OPERASIONAL PRESENSI WAJAH VS MANUAL")
+    catat("PENGUJIAN SISTEM PENDUKUNG: PRESENSI DENGAN APLIKASI VS MANUAL (deskriptif)")
     catat("=" * 78)
+    catat("Di luar rumusan masalah; dianalisis deskriptif tanpa uji signifikansi (Bab III 3.5.6).")
 
-    tabel = sesi.groupby("metode").agg(
-        n_sesi=("sesi_id", "count"),
-        rata_siswa=("jumlah_siswa", "mean"),
-        durasi_total_detik=("durasi_total_detik", "mean"),
-        sd_durasi=("durasi_total_detik", "std"),
-        detik_per_siswa=("detik_per_siswa", "mean"),
-        sd_detik_per_siswa=("detik_per_siswa", "std"),
-        kesesuaian_scan_persen=("kesesuaian_scan_persen", "mean"),
-        koreksi_total=("koreksi_total", "mean"),
-        koreksi_jadi_hadir=("koreksi_jadi_hadir", "mean"),
-        koreksi_batal_hadir=("koreksi_batal_hadir", "mean"),
-    ).round(2).reset_index()
-    catat(tabel.to_string(index=False))
-    simpan(tabel, keluar, "rm3_wajah_vs_manual.csv")
-
-    wajah = sesi[sesi["metode"] == "wajah"]
-    manual = sesi[sesi["metode"] == "manual"]
-    if not wajah.empty and not manual.empty:
-        selisih = manual["detik_per_siswa"].mean() - wajah["detik_per_siswa"].mean()
-        catat(f"\nSelisih rata-rata waktu per siswa (manual − wajah): {selisih:.2f} detik")
-        if stats is not None and len(wajah) > 1 and len(manual) > 1:
-            p = stats.mannwhitneyu(wajah["detik_per_siswa"], manual["detik_per_siswa"]).pvalue
-            catat(f"Mann-Whitney detik/siswa wajah vs manual: p = {p:.4g}")
-
+    # 1. Log aplikasi per sesi
+    wajah = sesi[sesi["metode"] == "wajah"].reset_index(drop=True)
+    manual = sesi[sesi["metode"] == "manual"].reset_index(drop=True)
     if not wajah.empty:
-        per_konfig = wajah.groupby(["clahe", "mode_verifikasi", "kondisi_cahaya"]).agg(
-            n_sesi=("sesi_id", "count"),
-            detik_per_siswa=("detik_per_siswa", "mean"),
-            kesesuaian_scan_persen=("kesesuaian_scan_persen", "mean"),
-            koreksi_total=("koreksi_total", "mean"),
-        ).round(2).reset_index()
-        catat("\nSesi wajah per konfigurasi:")
-        catat(per_konfig.to_string(index=False))
-        simpan(per_konfig, keluar, "rm3_wajah_per_konfigurasi.csv")
+        rentang = rentang_log_per_sesi(path_wajah, wajah)
+        wajah["frame_pertama"] = rentang["frame_pertama"].values
+        wajah["rentang_log_detik"] = rentang["rentang_log_detik"].values
+        wajah["rentang_log_menit"] = (wajah["rentang_log_detik"] / 60).round(2)
+        # Hadir menurut absen manual guru pada tanggal dan kelas yang sama (bila tepat satu)
+        kunci = manual.groupby(["tanggal", "kelas"])["hadir_akhir"]
+        unik = kunci.first()[kunci.size() == 1]
+        wajah["hadir_manual_log"] = [unik.get((t, k), np.nan) for t, k in zip(wajah["tanggal"], wajah["kelas"])]
+        kolom = ["sesi_id", "tanggal", "kelas", "mapel", "jumlah_siswa", "hadir_hasil_scan",
+                 "hadir_akhir", "hadir_manual_log", "koreksi_total", "koreksi_jadi_hadir",
+                 "koreksi_batal_hadir", "durasi_scan_detik", "frame_pertama", "waktu_simpan",
+                 "rentang_log_detik", "rentang_log_menit", "durasi_sinkron_detik",
+                 "clahe", "mode_verifikasi", "kondisi_cahaya"]
+        tabel = wajah[[k for k in kolom if k in wajah]]
+        catat("\nLog sesi presensi dengan aplikasi (pembanding stopwatch):")
+        catat(tabel.to_string(index=False))
+        simpan(tabel, keluar, "pendukung_log_sesi_aplikasi.csv")
+        catat("  rentang_log = frame pertama log pemindaian → waktu simpan. hadir_hasil_scan = hadir "
+              "sebelum koreksi guru. durasi_sinkron_detik kosong = disimpan tanpa koneksi.")
+        if wajah["rentang_log_detik"].isna().all():
+            catat("  ℹ️  Rentang log tidak dihitung: berikan --wajah penelitian_log_wajah.csv "
+                  "dari HP yang sama.")
+        tanpa_sinkron = wajah[wajah["durasi_sinkron_detik"].isna()]
+        if not tanpa_sinkron.empty:
+            catat(f"  ⚠️  {len(tanpa_sinkron)} sesi tanpa waktu sinkronisasi (disimpan offline?): "
+                  + ", ".join(tanpa_sinkron["sesi_id"]) + ". Laporkan terpisah (Bab III 3.5.4).")
+    else:
+        catat("ℹ️  Log sesi belum memuat sesi presensi dengan aplikasi (metode = wajah).")
+    if not manual.empty:
+        tabel_m = manual[["sesi_id", "tanggal", "kelas", "jumlah_siswa", "hadir_akhir", "durasi_total_detik"]]
+        catat("\nLog absen manual guru (acuan hadir; durasinya hanya waktu memasukkan status, "
+              "waktu presensi manual tetap dari stopwatch):")
+        catat(tabel_m.to_string(index=False))
+        simpan(tabel_m, keluar, "pendukung_log_sesi_manual.csv")
 
-    if plt is not None and not tabel.empty:
-        fig, ax = plt.subplots(figsize=(6, 4))
-        sesi.boxplot(column="detik_per_siswa", by="metode", ax=ax)
-        ax.set_title("RM 3: Waktu presensi per siswa")
-        ax.set_ylabel("detik / siswa")
-        fig.suptitle("")
-        fig.tight_layout()
-        fig.savefig(os.path.join(keluar, "rm3_grafik_durasi.png"), dpi=150)
-        plt.close(fig)
+    # 2. Lembar observasi Tabel 3.31 (waktu) dan 3.32 (hasil per siswa)
+    ringkas = None
+    if path_obs_waktu and os.path.exists(path_obs_waktu):
+        obs_w = _baca_lembar_csv(path_obs_waktu)
+        kurang = [k for k in ["sesi", "t_manual_menit", "t_aplikasi_menit"] if k not in obs_w]
+        if kurang:
+            catat(f"❌ {path_obs_waktu} tidak punya kolom: {', '.join(kurang)}")
+        else:
+            for k in KOLOM_OBS_WAKTU:
+                if k not in obs_w:
+                    obs_w[k] = ""
+            obs_w = obs_w[obs_w[["t_manual_menit", "t_aplikasi_menit"]].ne("").any(axis=1)].copy()
+            obs_w["sesi"] = obs_w["sesi"].astype(str)
+            for k in ["hadir", "t_manual_menit", "t_aplikasi_menit", "t_sinkron_detik"]:
+                obs_w[k] = _angka(obs_w[k])
+            obs_w["delta_T_menit"] = (obs_w["t_manual_menit"] - obs_w["t_aplikasi_menit"]).round(2)
+            ringkas = obs_w[["sesi", "hari_tanggal", "urutan", "hadir", "t_manual_menit",
+                             "t_aplikasi_menit", "delta_T_menit", "t_sinkron_detik", "online", "sesi_id"]].copy()
+            # Pembanding stopwatch vs log aplikasi (lebih dari 10 detik diberi catatan)
+            if not wajah.empty:
+                peta = wajah.set_index("sesi_id")["rentang_log_detik"]
+                ringkas["rentang_log_detik"] = ringkas["sesi_id"].map(peta)
+                ringkas["selisih_stopwatch_log_detik"] = (
+                    ringkas["t_aplikasi_menit"] * 60 - ringkas["rentang_log_detik"]).round(1)
+            else:
+                ringkas["rentang_log_detik"] = np.nan
+                ringkas["selisih_stopwatch_log_detik"] = np.nan
+            ringkas["catatan"] = np.where(
+                ringkas["selisih_stopwatch_log_detik"].abs() > BATAS_SELISIH_LOG_DETIK,
+                f"selisih stopwatch vs log > {BATAS_SELISIH_LOG_DETIK} s",
+                np.where(ringkas["rentang_log_detik"].isna(), "log tidak ditemukan (isi sesi_id)", ""))
+            ringkas.loc[~_ya(ringkas["online"]) & (ringkas["online"] != ""), "catatan"] += \
+                "; disimpan offline, sinkronisasi dilaporkan terpisah"
+            ringkas["catatan"] = ringkas["catatan"].str.strip("; ")
+    elif path_obs_waktu:
+        catat(f"ℹ️  {path_obs_waktu} tidak ditemukan; ΔT tidak dihitung.")
+
+    peringatan = []
+    if path_obs_siswa and os.path.exists(path_obs_siswa):
+        obs_s = _baca_lembar_csv(path_obs_siswa)
+        kurang = [k for k in ["sesi", "kode_siswa", "status", "hadir_guru", "kategori", "status_aplikasi"]
+                  if k not in obs_s]
+        if kurang:
+            catat(f"❌ {path_obs_siswa} tidak punya kolom: {', '.join(kurang)}")
+        else:
+            if "sesuai" not in obs_s:
+                obs_s["sesuai"] = ""
+            per_sesi, peringatan = hitung_observasi_siswa(obs_s)
+            ringkas = per_sesi if ringkas is None else ringkas.merge(per_sesi, on="sesi", how="outer")
+    elif path_obs_siswa:
+        catat(f"ℹ️  {path_obs_siswa} tidak ditemukan; ketepatan pencatatan tidak dihitung.")
+
+    if ringkas is not None:
+        catat("\nRingkasan per sesi (lembar observasi Tabel 3.31 dan 3.32):")
+        catat(ringkas.to_string(index=False))
+        simpan(ringkas, keluar, "pendukung_ringkasan_per_sesi.csv")
+        catat("  ketepatan = persamaan (3.11), 25 siswa terdaftar, status sebelum koreksi; "
+              "delta_T = T manual − T aplikasi (positif = aplikasi lebih cepat), persamaan (3.12).")
+        online = ringkas[_ya(ringkas["online"])] if "online" in ringkas else ringkas
+        indikator = [("ketepatan_%", "Ketepatan pencatatan (%)"),
+                     ("t_manual_menit", "T manual (menit)"),
+                     ("t_aplikasi_menit", "T aplikasi (menit)"),
+                     ("delta_T_menit", "ΔT (menit)")]
+        des = ringkas_deskriptif(ringkas, indikator)
+        des = pd.concat([des, ringkas_deskriptif(online, [("t_sinkron_detik",
+                                                           "T sinkron, sesi online (detik)")])])
+        catat("\nDeskriptif antarsesi:")
+        catat(des.to_string(index=False))
+        simpan(des, keluar, "pendukung_deskriptif.csv")
+        if "catatan" in ringkas:
+            for _, r in ringkas[ringkas["catatan"] != ""].iterrows():
+                catat(f"  ⚠️  Sesi {r['sesi']}: {r['catatan']}")
+    elif not (path_obs_waktu or path_obs_siswa):
+        catat("\nℹ️  Lembar observasi belum diberikan (--obs-waktu, --obs-siswa); ketepatan dan ΔT "
+              "belum dihitung. Buat lembar kosong dengan --buat-templat-observasi.")
+    for p in peringatan:
+        catat(f"  ⚠️  {p}")
 
 
 # ==============================================================================
@@ -567,7 +803,10 @@ def metrik_skenario(ds, par):
                                     par[f"delta_clahe{clahe}"] if pakai_margin else None)
         baris.append({"skenario": s, "n_citra": len(g),
                       "FAR_%": m["FAR_%"], "FRR_%": m["FRR_%"], "MIR_%": m["MIR_%"],
-                      "FRR+MIR_%": round(m["FRR_%"] + m["MIR_%"], 2), "FTA": m["FTA"],
+                      "FRR+MIR_%": round(m["FRR_%"] + m["MIR_%"], 2),
+                      # Bab III 3.5.2: terdaftar yang dikenali benar = 100% − FRR − MIR (pelengkap)
+                      "dikenali_benar_%": round(100 - m["FRR_%"] - m["MIR_%"], 2),
+                      "FTA": m["FTA"],
                       **rincian,
                       **statistik_latensi(g.loc[g["terdeteksi"], "t_frame_ms"])})
     return pd.DataFrame(baris)
@@ -963,6 +1202,36 @@ def per_citra(ds, s, par):
     }, index=g["file"].values)
 
 
+def perubahan_margin(citra):
+    """H2 (Bab III 3.5.6, Tabel 3.49): margin hanya mengubah terima → tolak, sehingga FAR dan MIR
+    hanya bisa turun dan FRR hanya bisa naik. Untuk A → C dan B → D dihitung jumlah citra yang
+    keputusannya berubah dibagi penyebut metrik (seluruh 250 mated untuk FRR/MIR, 50 non-mated
+    untuk FAR), beserta selang kepercayaan 95% Clopper-Pearson. Tidak ada nilai p.
+    n_berubah_arah_lain seharusnya 0 (pemeriksaan)."""
+    baris = []
+    for s1, s2 in [("A", "C"), ("B", "D")]:
+        x, y = citra[s1], citra[s2]
+        idx = x.index.intersection(y.index)
+        x, y = x.loc[idx], y.loc[idx]
+        for kolom, ter, arah in [("MIR", True, "turun"), ("FAR", False, "turun"), ("FRR", True, "naik")]:
+            m = x["terdaftar"] == ter
+            a, b = x.loc[m, kolom], y.loc[m, kolom]
+            n = len(a)
+            hilang, muncul = int((a & ~b).sum()), int((~a & b).sum())
+            k, lawan = (hilang, muncul) if arah == "turun" else (muncul, hilang)
+            bawah, atas = clopper_pearson(k, n)
+            sebelum, sesudah = pct(int(a.sum()), n), pct(int(b.sum()), n)
+            baris.append({"tanpa_margin": s1, "dengan_margin": s2, "metrik": kolom,
+                          "data": "terdaftar (mated)" if ter else "tidak terdaftar (non-mated)",
+                          "n_citra": n, "nilai_tanpa_margin_%": sebelum, "nilai_dengan_margin_%": sesudah,
+                          "perubahan_poin": round(sesudah - sebelum, 2) if n else np.nan,
+                          "arah": arah, "n_berubah": k, "proporsi_berubah_%": pct(k, n),
+                          "SK95_bawah_%": round(100 * bawah, 2) if n else np.nan,
+                          "SK95_atas_%": round(100 * atas, 2) if n else np.nan,
+                          "n_berubah_arah_lain": lawan})
+    return pd.DataFrame(baris)
+
+
 def analisis_uji(ds, keluar, path_lembar, path_model=None, versi_app=None):
     catat("\n" + "=" * 78)
     catat("PENGUJIAN PADA DATA UJI (parameter dari lembar penetapan)")
@@ -1018,7 +1287,7 @@ def analisis_uji(ds, keluar, path_lembar, path_model=None, versi_app=None):
 
     citra = {s: per_citra(ds, s, par) for s in SKENARIO}
 
-    # Uji McNemar (Bab III Tabel 3.22) terpisah untuk FAR, FRR, dan MIR,
+    # Uji McNemar (Bab III Tabel 3.49, hanya H1a dan H1b) terpisah untuk FAR, FRR, dan MIR,
     # pasangan = citra yang sama pada dua skenario.
     # b = kesalahan hanya terjadi pada skenario pertama, c = hanya pada skenario kedua.
     def pasangan(s1, s2, kolom, pilih):
@@ -1039,12 +1308,10 @@ def analisis_uji(ds, keluar, path_lembar, path_model=None, versi_app=None):
     def tidak_memadai(x):
         return x["kondisi"].isin(KONDISI_TIDAK_MEMADAI)
 
-    def semua(x):
-        return pd.Series(True, index=x.index)
-
+    # H2 (A vs C, B vs D) tidak diuji McNemar: perubahan akibat margin selalu satu arah
+    # (Bab III 3.5.6), sehingga dievaluasi terpisah oleh perubahan_margin() di bawah.
     rancangan = [("H1a", "memadai", memadai, [("A", "B"), ("C", "D")]),
-                 ("H1b", "tidak memadai", tidak_memadai, [("A", "B"), ("C", "D")]),
-                 ("H2", "semua", semua, [("A", "C"), ("B", "D")])]
+                 ("H1b", "tidak memadai", tidak_memadai, [("A", "B"), ("C", "D")])]
     uji = []
     for hipotesis, nama_kondisi, kondisi, daftar_pasangan in rancangan:
         for s1, s2 in daftar_pasangan:
@@ -1057,9 +1324,22 @@ def analisis_uji(ds, keluar, path_lembar, path_model=None, versi_app=None):
                             **pasangan(s1, s2, kolom,
                                        lambda x, k=kondisi, t=ter: k(x) & (x["terdaftar"] == t))})
     uji = pd.DataFrame(uji)
-    catat("\nUji McNemar (b = kesalahan hanya pada skenario pertama, c = hanya pada skenario kedua):")
+    catat("\nUji McNemar H1a/H1b (b = kesalahan hanya pada skenario pertama, c = hanya pada skenario kedua):")
     catat(uji.to_string(index=False))
     simpan(uji, keluar, "uji_mcnemar.csv")
+
+    # H2: besar perubahan akibat verifikasi margin + SK 95% Clopper-Pearson (Bab III 3.5.6)
+    h2 = perubahan_margin(citra)
+    catat("\nH2 verifikasi margin: proporsi citra yang keputusannya berubah "
+          "(penyebut = seluruh citra mated untuk FRR/MIR, non-mated untuk FAR), SK 95% Clopper-Pearson:")
+    catat(h2.to_string(index=False))
+    simpan(h2, keluar, "uji_margin_perubahan.csv")
+    for (s1, s2), t in h2.groupby(["tanpa_margin", "dengan_margin"], sort=False):
+        nilai = t.set_index("metrik")["perubahan_poin"]
+        catat(f"  {s1} → {s2}: MIR {nilai.get('MIR', np.nan):+.2f} poin, FAR {nilai.get('FAR', np.nan):+.2f} poin, "
+              f"FRR {nilai.get('FRR', np.nan):+.2f} poin. Kesimpulan H2 harus menyertakan kenaikan FRR.")
+    if (h2["n_berubah_arah_lain"] > 0).any():
+        catat("  ⚠️  Ada perubahan berlawanan arah; seharusnya tidak mungkin pada margin. Periksa log.")
 
     # Uji Wilcoxon signed-rank latensi (H1c), pasangan = citra yang sama tanpa vs dengan CLAHE
     x, y = citra["A"], citra["B"]
@@ -1103,9 +1383,11 @@ def main():
     parser.add_argument("--sesi-dataset", default=None,
                         help="Hanya pakai sesi_id dataset tertentu (default: semua)")
     parser.add_argument("--keluar", default="hasil_analisis")
-    parser.add_argument("--mode", choices=["semua", "kalibrasi", "validasi", "uji"], default="semua",
+    parser.add_argument("--mode", choices=["semua", "kalibrasi", "validasi", "uji", "pendukung"],
+                        default="semua",
                         help="kalibrasi = tetapkan T_Y, τ, δ, konfigurasi terbaik (validasi = nama lama); "
-                             "uji = pakai lembar penetapan pada data uji")
+                             "uji = pakai lembar penetapan pada data uji; "
+                             "pendukung = pengujian sistem pendukung (log sesi + lembar observasi)")
     parser.add_argument("--lembar", default="lembar_penetapan_parameter.txt")
     parser.add_argument("--frr-maks", type=float, default=BATAS_FRR_TAU,
                         help="Batas toleransi FRR kalibrasi pada penetapan τ, persen (bawaan 10)")
@@ -1117,7 +1399,16 @@ def main():
     parser.add_argument("--padanan", default=None,
                         help="padanan_kode_siswa_RAHASIA.csv resmi (kode, absen, nis, …) agar NIS di log "
                              "presensi diganti kode menurut nomor urut absen (Tabel 3.8)")
+    parser.add_argument("--obs-waktu", default=None,
+                        help="Lembar observasi waktu per sesi (Tabel 3.31) dalam CSV")
+    parser.add_argument("--obs-siswa", default=None,
+                        help="Lembar observasi hasil per siswa (Tabel 3.32), 6 sesi dalam satu CSV")
+    parser.add_argument("--buat-templat-observasi", action="store_true",
+                        help="Buat lembar_observasi_waktu.csv dan lembar_observasi_siswa.csv kosong, lalu keluar")
     args = parser.parse_args()
+    if args.buat_templat_observasi:
+        buat_templat_observasi()
+        return
     if args.mode == "validasi":
         catat("ℹ️  --mode validasi adalah nama lama; dijalankan sebagai --mode kalibrasi.")
         args.mode = "kalibrasi"
@@ -1128,6 +1419,20 @@ def main():
         catat("⚠️  scipy tidak terpasang: uji statistik dilewati (pip install scipy)")
     if plt is None:
         catat("⚠️  matplotlib tidak terpasang: grafik dilewati (pip install matplotlib)")
+
+    def jalankan_pendukung():
+        if os.path.exists(args.sesi):
+            analisis_sistem_pendukung(muat_log_sesi(args.sesi), args.keluar, args.wajah,
+                                      args.obs_waktu, args.obs_siswa)
+        else:
+            catat(f"ℹ️  File {args.sesi} tidak ditemukan; pengujian sistem pendukung dilewati.")
+
+    if args.mode == "pendukung":
+        # Log wajah hanya dibaca kolom waktu/sumber/sesi_id-nya (tanpa NIS)
+        jalankan_pendukung()
+        with open(os.path.join(args.keluar, "ringkasan.txt"), "w", encoding="utf-8") as f:
+            f.write("\n".join(_ringkasan))
+        return
 
     padanan = baca_padanan(args.padanan) if args.padanan else None
     if os.path.exists(args.wajah):
@@ -1156,10 +1461,7 @@ def main():
     else:
         catat(f"ℹ️  File {args.wajah} tidak ditemukan; RM 1 & RM 2 dilewati.")
 
-    if os.path.exists(args.sesi):
-        analisis_rm3(muat_log_sesi(args.sesi), args.keluar)
-    else:
-        catat(f"ℹ️  File {args.sesi} tidak ditemukan; RM 3 dilewati.")
+    jalankan_pendukung()
 
     with open(os.path.join(args.keluar, "ringkasan.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(_ringkasan))
