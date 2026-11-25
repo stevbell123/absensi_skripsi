@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ (misalnya Galaxy S10): layar pembuka sistem memakai warna latar ini,
+         lalu berlanjut ke animasi Flutter dengan warna yang sama (tanpa kedipan putih) -->
+    <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
+        <item name="android:windowBackground">@drawable/launch_background</item>
+        <item name="android:windowSplashScreenBackground">@color/edunara_pembuka</item>
+    </style>
+</resources>

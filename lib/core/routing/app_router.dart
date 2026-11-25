@@ -16,6 +16,8 @@ class _RouterNotifier extends ChangeNotifier {
       authStateChangesProvider,
       (_, __) => notifyListeners(),
     );
+    // Animasi layar pembuka selesai → periksa ulang tujuan halaman
+    _ref.listen<bool>(splashSelesaiProvider, (_, __) => notifyListeners());
   }
 
   final Ref _ref;
@@ -39,7 +41,8 @@ class _RouterNotifier extends ChangeNotifier {
     final goingToSplash = state.matchedLocation == '/splash';
     final goingToLogin = state.matchedLocation == '/login';
 
-    if (authState.isLoading) {
+    // Tetap di layar pembuka sampai animasinya selesai (hanya saat aplikasi dibuka)
+    if (authState.isLoading || !_ref.read(splashSelesaiProvider)) {
       return goingToSplash ? null : '/splash';
     }
 
