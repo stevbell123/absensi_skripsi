@@ -34,8 +34,8 @@ dari HP. Tidak perlu memasang Python di laptop. Jalankan sel **dari atas ke bawa
 | 1 | Unggah log dari HP | `penelitian_log_wajah.csv` siap |
 | 2 | Lihat daftar sesi | ID sesi kalibrasi dan uji |
 | 3 | Mode kalibrasi | τ (aturan tiga langkah), δ, T_Y, sebaran d1 dan d2−d1, konfigurasi terbaik, **lembar penetapan** (cetak dan tandatangani) |
-| 4 | Mode uji | FAR/FRR/MIR skenario A–D, McNemar, Wilcoxon, FRR/MIR per siswa (**hasil Bab IV**) |
-| 5 | RM 3 (opsional) | Presensi wajah vs manual dari log absensi guru |
+| 4 | Mode uji | FAR/FRR/MIR skenario A–D, McNemar H1a/H1b, Wilcoxon H1c, perubahan akibat margin + SK 95% Clopper-Pearson (H2), FRR/MIR per siswa (**hasil Bab IV**) |
+| 5 | Pengujian sistem pendukung | Ketepatan (3.11), ΔT (3.12), waktu sinkronisasi (3.13), kategori Tabel 3.30 dari log sesi + lembar observasi |
 | 6 | Unduh hasil | `hasil_analisis.zip` |
 
 **Penting**
@@ -56,7 +56,8 @@ import os, re
 print("Pilih: penelitian_log_wajah.csv (asli dari tombol Bagikan Log CSV)")
 print("Tambahan bila perlu: lembar_penetapan_parameter.txt (mode uji di sesi Colab baru),")
 print("                     mobilefacenet.tflite (sidik jari model untuk lembar penetapan),")
-print("                     penelitian_log_sesi.csv (RM 3)")
+print("                     penelitian_log_sesi.csv, lembar_observasi_waktu.csv,")
+print("                     lembar_observasi_siswa.csv (pengujian sistem pendukung)")
 diunggah = files.upload()
 
 # Colab menamai unggahan ulang "nama (1).csv"; kembalikan ke nama aslinya
@@ -125,15 +126,23 @@ opsi = f"--sesi-dataset {SESI_UJI}" if SESI_UJI else ""
     kode("""
 # Tabel hasil untuk Bab IV
 for nama in ["uji_metrik_skenario.csv", "uji_latensi_per_tahap.csv", "uji_mcnemar.csv",
-             "uji_frr_mir_per_siswa.csv"]:
+             "uji_margin_perubahan.csv", "uji_interaksi_clahe_margin.csv", "uji_frr_mir_per_siswa.csv"]:
     path = os.path.join("hasil_analisis", nama)
     if os.path.exists(path):
         print("\\n" + nama)
         display(pd.read_csv(path))
 """),
-    md("## Langkah 5 — RM 3 (opsional)\nButuh `penelitian_log_sesi.csv` dari absensi guru saat Mode Penelitian aktif."),
+    md("## Langkah 5 — Pengujian sistem pendukung\nDi luar rumusan masalah, dianalisis deskriptif. Butuh "
+       "`penelitian_log_sesi.csv` dari absensi guru saat Mode Penelitian aktif, ditambah lembar observasi "
+       "Tabel 3.31 (`lembar_observasi_waktu.csv`) dan Tabel 3.32 (`lembar_observasi_siswa.csv`). Lembar kosong "
+       "dibuat di laptop dengan `python analisis_penelitian.py --buat-templat-observasi`. Dari log wajah hanya "
+       "kolom waktu, sumber, dan sesi_id yang dibaca."),
     kode("""
-!python analisis_penelitian.py --wajah penelitian_log_wajah.csv --sesi penelitian_log_sesi.csv
+opsi = ""
+for berkas, flag in [("lembar_observasi_waktu.csv", "--obs-waktu"), ("lembar_observasi_siswa.csv", "--obs-siswa")]:
+    if os.path.exists(berkas):
+        opsi += f" {flag} {berkas}"
+!python analisis_penelitian.py --mode pendukung --sesi penelitian_log_sesi.csv --wajah penelitian_log_wajah.csv {opsi}
 """),
     md("## Langkah 6 — Unduh hasil"),
     kode("""
