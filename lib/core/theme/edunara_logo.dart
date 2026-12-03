@@ -2,8 +2,9 @@
 // LOGO EDUNARA (digambar dengan kode, tanpa berkas gambar)
 // =========================================================================
 // Huruf "E" di dalam bingkai pindai wajah (empat siku seperti bingkai kamera)
-// dengan garis pindai tipis di tengah. Dipakai sebagai keadaan akhir animasi
-// layar pembuka. Bila tim sudah punya logo resmi, cukup ganti widget ini.
+// dengan garis pindai tipis di tengah. Sejak 30 Nov 2026 logo resmi memakai
+// gambar assets/images/edunara_logo.png; widget ini disimpan sebagai cadangan.
+// gambarBingkaiPindai() masih dipakai animasi layar pembuka.
 // =========================================================================
 
 import 'package:flutter/material.dart';

@@ -2,8 +2,9 @@
 // LAYAR PEMBUKA: ANIMASI "PINDAI WAJAH → EDUNARA" (± 1,8 detik)
 // =========================================================================
 // 1. Garis wajah tergambar  2. Bingkai kamera + garis pindai turun
-// 3. Centang hijau (wajah dikenali)  4. Berubah jadi logo, huruf "Edunara" muncul.
-// Semua digambar dengan kode (tanpa video/GIF/Lottie). Ketuk layar untuk melewati.
+// 3. Centang hijau (wajah dikenali)  4. Logo Edunara (assets/images/edunara_logo.png) muncul
+// dalam kartu putih, huruf "Edunara" muncul satu per satu.
+// Tahap 1–3 digambar dengan kode (tanpa video/GIF/Lottie). Ketuk layar untuk melewati.
 // Router baru berpindah ke Login/Beranda setelah [splashSelesaiProvider] bernilai
 // true DAN pengecekan login selesai; bila login lebih lama, logo berdenyut pelan.
 // Tidak menyentuh pipeline pengenalan wajah maupun log penelitian.
@@ -25,6 +26,7 @@ const _durasi = Duration(milliseconds: 1800);
 const _ukuranLogo = 150.0;
 const _warnaPindai = Color(0xFF80DEEA);
 const _warnaCentang = Color(0xFF43A047);
+const _logo = AssetImage('assets/images/edunara_logo.png');
 
 class SplashPage extends ConsumerStatefulWidget {
   const SplashPage({super.key});
@@ -50,6 +52,8 @@ class _SplashPageState extends ConsumerState<SplashPage> with TickerProviderStat
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // Logo dimuat lebih dulu agar tidak berkedip saat muncul di akhir animasi
+    precacheImage(_logo, context);
     // Pengguna yang mematikan animasi di pengaturan HP langsung melihat keadaan akhir
     if (MediaQuery.of(context).disableAnimations && _c.value < 1) _c.value = 1;
   }
@@ -115,6 +119,7 @@ class _SplashPageState extends ConsumerState<SplashPage> with TickerProviderStat
                               wajah: _iv(0.0, 0.28),
                               wajahHilang: _iv(0.56, 0.66),
                               bingkai: _iv(0.15, 0.35, Curves.easeOutBack),
+                              bingkaiHilang: _iv(0.76, 0.84),
                               pindai: _iv(0.30, 0.58, Curves.easeInOut),
                               pindaiTampak: _iv(0.30, 0.34) * (1 - _iv(0.54, 0.58)),
                               lingkaran: _iv(0.56, 0.70, Curves.elasticOut),
@@ -126,7 +131,23 @@ class _SplashPageState extends ConsumerState<SplashPage> with TickerProviderStat
                             opacity: masukE.clamp(0.0, 1.0),
                             child: Transform.scale(
                               scale: 0.6 + 0.4 * masukE,
-                              child: const EdunaraLogo(size: _ukuranLogo, denganBingkai: false),
+                              child: Container(
+                                width: _ukuranLogo,
+                                height: _ukuranLogo,
+                                padding: const EdgeInsets.all(_ukuranLogo * 0.06),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(_ukuranLogo * 0.22),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(alpha: 0.18),
+                                      blurRadius: 18,
+                                      offset: const Offset(0, 6),
+                                    ),
+                                  ],
+                                ),
+                                child: const Image(image: _logo, fit: BoxFit.contain),
+                              ),
                             ),
                           ),
                         ],
@@ -191,12 +212,14 @@ class _SplashPageState extends ConsumerState<SplashPage> with TickerProviderStat
 
 /// Menggambar wajah, bingkai pindai, garis pindai, dan centang sesuai kemajuan tiap tahap
 class _PindaiPainter extends CustomPainter {
-  final double wajah, wajahHilang, bingkai, pindai, pindaiTampak, lingkaran, centang, centangHilang;
+  final double wajah, wajahHilang, bingkai, bingkaiHilang, pindai, pindaiTampak, lingkaran, centang,
+      centangHilang;
 
   _PindaiPainter({
     required this.wajah,
     required this.wajahHilang,
     required this.bingkai,
+    required this.bingkaiHilang,
     required this.pindai,
     required this.pindaiTampak,
     required this.lingkaran,
@@ -241,15 +264,17 @@ class _PindaiPainter extends CustomPainter {
           _garis(Colors.white.withValues(alpha: 0.9 * tampakWajah), s * 0.022));
     }
 
-    // 2. Bingkai pindai: mengecil dari 1,25× ke ukuran logo sambil muncul
-    if (bingkai > 0) {
+    // 2. Bingkai pindai: mengecil dari 1,25× ke ukuran logo sambil muncul,
+    //    lalu memudar saat kartu logo (yang punya bingkainya sendiri) muncul
+    final tampakBingkai = bingkai.clamp(0.0, 1.0) * (1 - bingkaiHilang);
+    if (bingkai > 0 && tampakBingkai > 0) {
       final skala = 1.25 - 0.25 * bingkai;
       canvas.save();
       canvas.translate(s / 2, s / 2);
       canvas.scale(skala);
       canvas.translate(-s / 2, -s / 2);
       gambarBingkaiPindai(
-          canvas, size, _garis(Colors.white.withValues(alpha: bingkai.clamp(0.0, 1.0)), s * 0.05));
+          canvas, size, _garis(Colors.white.withValues(alpha: tampakBingkai), s * 0.05));
       canvas.restore();
     }
 
@@ -289,6 +314,7 @@ class _PindaiPainter extends CustomPainter {
       o.wajah != wajah ||
       o.wajahHilang != wajahHilang ||
       o.bingkai != bingkai ||
+      o.bingkaiHilang != bingkaiHilang ||
       o.pindai != pindai ||
       o.pindaiTampak != pindaiTampak ||
       o.lingkaran != lingkaran ||

@@ -162,8 +162,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 child: const Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.account_balance_outlined, color: SiapWarna.indigo, size: 30),
-                    SizedBox(height: 2),
+                    Image(image: AssetImage('assets/images/edunara_logo.png'), width: 42, height: 42),
+                    SizedBox(height: 1),
                     Text(AppConstants.appName,
                         style: TextStyle(color: SiapWarna.indigo, fontWeight: FontWeight.w800, fontSize: 13)),
                   ],
